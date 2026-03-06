@@ -204,12 +204,12 @@ function scrollToMessage(messageId: string) {
 }
 
 async function onSubmit(message: string, attachments: File[]) {
-	if (!message.trim() || isResponding.value || !selectedModel.value) return;
+	if (!message.trim() || isResponding.value || !workflowAgent.value) return;
 
 	await chatStore.sendMessage(
 		sessionId.value,
 		message,
-		selectedModel.value,
+		workflowAgent.value,
 		{} as ChatHubSendMessageRequest['credentials'],
 		attachments,
 	);

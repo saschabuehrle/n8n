@@ -18,6 +18,7 @@ const emit = defineEmits<{
 const i18n = useI18n();
 const workflowsStore = useWorkflowsStore();
 const chatPanelStore = useChatPanelStore();
+const isPoppedOut = computed(() => chatPanelStore.isPoppedOut);
 
 const canvasChatHubRef = ref<InstanceType<typeof CanvasChatHubPanel>>();
 const canPopOut = computed(() => window.parent === window);
@@ -102,6 +103,7 @@ defineExpose({ focusInput, canvasChatHubRef });
 		:min-width="chatPanelStore.activeMinWidth"
 		:min-height="300"
 		:initial-position="floatingWindowPosition"
+		:class="{ [$style.poppedOut]: isPoppedOut }"
 		data-test-id="canvas-chat-floating-window"
 		@close="emit('close')"
 		@move="onFloatingWindowMove"
@@ -123,7 +125,7 @@ defineExpose({ focusInput, canvasChatHubRef });
 				v-if="canvasChatHubRef?.sessionId"
 				:session-id="canvasChatHubRef.sessionId"
 				:workflow-id="workflowsStore.workflowId"
-				:can-pop-out="canPopOut"
+				:can-pop-out="canPopOut && !isPoppedOut"
 				@select-session="canvasChatHubRef.handleSelectSession"
 				@copy-session-id="canvasChatHubRef.copySessionId()"
 				@new-session="canvasChatHubRef.handleNewSession()"
@@ -155,5 +157,16 @@ defineExpose({ focusInput, canvasChatHubRef });
 	background-color: var(--color--secondary--tint-2);
 	padding: var(--spacing--5xs) var(--spacing--4xs);
 	border-radius: 16px;
+}
+
+// When popped out, override N8nFloatingWindow's position:fixed + inline styles
+// to fill the pop-out browser window instead of floating at saved coordinates
+.poppedOut {
+	position: static !important;
+	width: 100% !important;
+	height: 100vh !important;
+	border-radius: 0 !important;
+	box-shadow: none !important;
+	border: none !important;
 }
 </style>
