@@ -1,4 +1,4 @@
-import { computed, watch } from 'vue';
+import { computed, nextTick, watch } from 'vue';
 import { defineStore } from 'pinia';
 import { STORES } from '@n8n/stores';
 import { useUIStore } from '@/app/stores/ui.store';
@@ -143,6 +143,21 @@ export const useChatPanelStore = defineStore(STORES.CHAT_PANEL, () => {
 
 	function close() {
 		const wasChatHub = chatPanelStateStore.activeMode === 'chatHub';
+		const wasPoppedOut = chatPanelStateStore.isPoppedOut;
+
+		if (wasPoppedOut) {
+			// When popped out, first return the DOM to the main document by
+			// unsetting isPoppedOut (which triggers usePopOutWindow's watcher),
+			// then finish closing after Vue has flushed so the v-if unmount
+			// operates on nodes that are back in the main document.
+			chatPanelStateStore.isPoppedOut = false;
+			void nextTick(() => finishClose(wasChatHub));
+		} else {
+			finishClose(wasChatHub);
+		}
+	}
+
+	function finishClose(wasChatHub: boolean) {
 		chatPanelStateStore.isOpen = false;
 		chatPanelStateStore.showCoachmark = false;
 		chatPanelStateStore.isFullscreen = false;

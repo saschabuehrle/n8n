@@ -169,12 +169,11 @@ export function usePopOutWindow({
 	}
 
 	function hidePopOut() {
-		popOutWindow.value?.close();
-		popOutWindow.value = undefined;
-
 		if (content.value) {
 			container.value?.appendChild(content.value);
 		}
+		popOutWindow.value?.close();
+		popOutWindow.value = undefined;
 	}
 
 	// `requestAnimationFrame()` to make sure the content is already rendered
