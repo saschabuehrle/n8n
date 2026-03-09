@@ -645,7 +645,6 @@ function handleSelectPrompt(prompt: string) {
 	if (selectedModel.value) {
 		telemetry.track('User clicked chat hub suggested prompt', {
 			...flattenModel(selectedModel.value.model),
-			prompt_text: prompt,
 		});
 	}
 
