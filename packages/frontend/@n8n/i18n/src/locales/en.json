@@ -542,6 +542,7 @@
 	"chatHub.chat.prompt.button.stopGenerating": "Stop generating",
 	"chatHub.chat.prompt.placeholder.withModel": "Message {model}...",
 	"chatHub.chat.prompt.placeholder.selectModel": "Select a model",
+	"chatHub.chat.prompt.placeholder.sendPreview": "Send preview message...",
 	"chatHub.canvas.previewBadge": "Preview",
 	"chatHub.canvas.session.newChat": "New Chat",
 	"chatHub.canvas.session.noSessions": "No previous sessions for this workflow",

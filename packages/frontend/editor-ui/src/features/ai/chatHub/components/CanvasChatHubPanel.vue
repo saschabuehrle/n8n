@@ -370,6 +370,7 @@ defineExpose({
 						:show-dynamic-credentials-missing-callout="false"
 						:compact="props.floating"
 						:accepted-mime-types="workflowAgent?.metadata.allowedFilesMimeTypes ?? ''"
+						:placeholder="i18n.baseText('chatHub.chat.prompt.placeholder.sendPreview')"
 						ai-credits-quota="0"
 						@submit="onSubmit"
 						@stop="onStop"
