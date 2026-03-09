@@ -1,17 +1,9 @@
 <script setup lang="ts">
-import {
-	computed,
-	nextTick,
-	onBeforeMount,
-	onBeforeUnmount,
-	ref,
-	useTemplateRef,
-	watch,
-} from 'vue';
+import { computed, ref, useTemplateRef, watch } from 'vue';
 import { v4 as uuidv4 } from 'uuid';
 import { useI18n } from '@n8n/i18n';
 import { N8nIconButton, N8nScrollArea, N8nText, N8nTooltip } from '@n8n/design-system';
-import { useClipboard, useScroll } from '@vueuse/core';
+import { useClipboard } from '@vueuse/core';
 import { useToast } from '@/app/composables/useToast';
 import type {
 	AgentIconOrEmoji,
@@ -23,14 +15,14 @@ import { CHAT_TRIGGER_NODE_TYPE } from '@/app/constants';
 import { useChatStore } from '../chat.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useChatPanelStore } from '@/features/ai/assistant/chatPanel.store';
-import { useChatPushHandler } from '../composables/useChatPushHandler';
-import { isWaitingForApproval } from '../chat.utils';
+import { useChatSession } from '../composables/useChatSession';
+import { useFileDrop } from '../composables/useFileDrop';
 import ChatMessage from './ChatMessage.vue';
 import ChatPrompt from './ChatPrompt.vue';
 import ChatGreetings from './ChatGreetings.vue';
 import ChatAgentAvatar from './ChatAgentAvatar.vue';
 import CanvasChatSessionDropdown from './CanvasChatSessionDropdown.vue';
-import type { ChatMessage as ChatMessageType, MessagingState } from '../chat.types';
+import type { ChatMessage as ChatMessageType } from '../chat.types';
 
 const props = withDefaults(
 	defineProps<{
@@ -57,20 +49,8 @@ const isPoppedOut = computed(() => chatPanelStore.isPoppedOut);
 // Session management - one session per panel instance, keyed to the workflow
 const sessionId = ref<ChatSessionId>(uuidv4());
 
-// Initialize WebSocket push handler for chat streaming
-const chatPushHandler = useChatPushHandler();
-
-onBeforeMount(() => {
-	chatPushHandler.initialize();
-});
-
-onBeforeUnmount(() => {
-	chatPushHandler.terminate();
-});
-
 const inputRef = useTemplateRef('inputRef');
 const scrollableRef = useTemplateRef('scrollable');
-const scrollContainerRef = computed(() => scrollableRef.value?.parentElement ?? null);
 
 // Resolve agent name from Chat Trigger node parameters, falling back to workflow name
 const chatTriggerNode = computed(() =>
@@ -133,9 +113,27 @@ const workflowAgent = computed<ChatModelDto | null>(() => {
 	};
 });
 
-const chatMessages = computed(() => chatStore.getActiveMessages(sessionId.value));
-const isResponding = computed(() => chatStore.isResponding(sessionId.value));
-const isNewSession = computed(() => chatMessages.value.length === 0);
+const {
+	chatMessages,
+	isResponding,
+	isNewSession,
+	messagingState,
+	arrivedState,
+	scrollToBottom,
+	loadSession,
+} = useChatSession({
+	sessionId,
+	scrollableRef,
+});
+
+// File drop support
+const canAcceptFiles = computed(() => workflowAgent.value?.metadata.allowFileUploads ?? false);
+
+function onFilesDropped(files: File[]) {
+	inputRef.value?.addAttachments(files);
+}
+
+const fileDrop = useFileDrop(canAcceptFiles, onFilesDropped);
 
 const sessionIdText = computed(() =>
 	i18n.baseText('chat.window.session.id', {
@@ -158,70 +156,12 @@ function handleNewSession() {
 
 async function handleSelectSession(selectedSessionId: ChatSessionId) {
 	sessionId.value = selectedSessionId;
-	if (!chatStore.getConversation(selectedSessionId)) {
-		try {
-			await chatStore.fetchMessages(selectedSessionId);
-			const result = await chatStore.reconnectToStream(selectedSessionId, 0);
-			if (result?.hasActiveStream && result.currentMessageId) {
-				chatPushHandler.initializeStreamState(
-					selectedSessionId,
-					result.currentMessageId,
-					result.lastSequenceNumber,
-				);
-			}
-		} catch {
-			sessionId.value = uuidv4();
-		}
+	try {
+		await loadSession(selectedSessionId);
+	} catch {
+		sessionId.value = uuidv4();
 	}
 }
-
-const messagingState = computed<MessagingState>(() => {
-	if (chatStore.streaming?.sessionId === sessionId.value) {
-		return chatStore.streaming.messageId ? 'receiving' : 'waitingFirstChunk';
-	}
-
-	if (isWaitingForApproval(chatStore.lastMessage(sessionId.value))) {
-		return 'waitingForApproval';
-	}
-
-	return 'idle';
-});
-
-const { arrivedState, measure } = useScroll(scrollContainerRef, {
-	throttle: 100,
-	offset: { bottom: 100 },
-});
-
-function scrollToBottom(smooth: boolean) {
-	scrollContainerRef.value?.scrollTo({
-		top: scrollableRef.value?.scrollHeight,
-		behavior: smooth ? 'smooth' : 'instant',
-	});
-}
-
-function scrollToMessage(messageId: string) {
-	scrollableRef.value?.querySelector(`[data-message-id="${messageId}"]`)?.scrollIntoView({
-		behavior: 'smooth',
-	});
-}
-
-// Scroll to the bottom when a new message is added
-watch(
-	() => chatMessages.value[chatMessages.value.length - 1]?.id,
-	(lastMessageId) => {
-		if (!lastMessageId) return;
-
-		void nextTick(measure);
-
-		if (chatStore.streaming?.sessionId === sessionId.value) {
-			scrollToMessage(chatStore.streaming.promptId);
-			return;
-		}
-
-		scrollToBottom(false);
-	},
-	{ immediate: true, flush: 'post' },
-);
 
 // Reset session when workflow changes
 watch(
@@ -287,9 +227,21 @@ defineExpose({
 				[$style.fullscreen]: chatPanelStore.isFullscreen,
 				[$style.poppedOut]: isPoppedOut,
 				[$style.floating]: props.floating,
+				[$style.isDraggingFile]: fileDrop.isDragging.value,
 			},
 		]"
+		@dragenter="fileDrop.handleDragEnter"
+		@dragleave="fileDrop.handleDragLeave"
+		@dragover="fileDrop.handleDragOver"
+		@drop="fileDrop.handleDrop"
+		@paste="fileDrop.handlePaste"
 	>
+		<div v-if="fileDrop.isDragging.value" :class="$style.dropOverlay">
+			<N8nText size="large" color="text-dark">{{
+				i18n.baseText('chatHub.chat.dropOverlay')
+			}}</N8nText>
+		</div>
+
 		<div v-if="!props.floating" :class="$style.header">
 			<div :class="$style.headerTitle">
 				<ChatAgentAvatar :agent="workflowAgent" size="sm" />
@@ -417,6 +369,7 @@ defineExpose({
 						:show-credits-claimed-callout="false"
 						:show-dynamic-credentials-missing-callout="false"
 						:compact="props.floating"
+						:accepted-mime-types="workflowAgent?.metadata.allowedFilesMimeTypes ?? ''"
 						ai-credits-quota="0"
 						@submit="onSubmit"
 						@stop="onStop"
@@ -434,6 +387,7 @@ defineExpose({
 	height: 100%;
 	background-color: var(--color--background--light-2);
 	border-left: var(--border);
+	position: relative;
 
 	&.poppedOut {
 		border-left: none;
@@ -538,6 +492,24 @@ defineExpose({
 	left: auto;
 	box-shadow: 0 4px 12px 0 rgba(0, 0, 0, 0.15);
 	border-radius: 50%;
+}
+
+.isDraggingFile {
+	border-color: var(--color--secondary);
+}
+
+.dropOverlay {
+	position: absolute;
+	top: 0;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	z-index: 9999;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background-color: color-mix(in srgb, var(--color--background--light-2) 95%, transparent);
+	pointer-events: none;
 }
 
 .floating {
