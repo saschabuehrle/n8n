@@ -5,7 +5,9 @@ import { useI18n } from '@n8n/i18n';
 import { useRunWorkflow } from '@/app/composables/useRunWorkflow';
 import { CHAT_TRIGGER_NODE_TYPE } from '@/app/constants';
 import { useLogsStore } from '@/app/stores/logs.store';
+import { useSettingsStore } from '@/app/stores/settings.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
+import { useChatPanelStore } from '@/features/ai/assistant/chatPanel.store';
 import { computed, useCssModule } from 'vue';
 import { useRouter } from 'vue-router';
 
@@ -41,12 +43,41 @@ const router = useRouter();
 const i18n = useI18n();
 const workflowsStore = useWorkflowsStore();
 const logsStore = useLogsStore();
+const settingsStore = useSettingsStore();
+const chatPanelStore = useChatPanelStore();
 const { runEntireWorkflow } = useRunWorkflow({ router });
 const { startChat } = useCanvasOperations();
 
-const isChatOpen = computed(() => logsStore.isOpen);
+const chatTriggerNode = computed(() =>
+	workflowsStore.allNodes.find((node) => node.type === CHAT_TRIGGER_NODE_TYPE),
+);
+const isChatHubAvailable = computed(
+	() =>
+		settingsStore.isChatFeatureEnabled &&
+		chatTriggerNode.value?.parameters?.availableInChat === true,
+);
+const isChatHubOpen = computed(() => chatPanelStore.isOpen && chatPanelStore.isChatHubModeActive);
+const isChatOpen = computed(() =>
+	isChatHubAvailable.value ? isChatHubOpen.value : logsStore.isOpen,
+);
 const isExecuting = computed(() => workflowsStore.isWorkflowRunning);
 const testId = computed(() => `execute-workflow-button-${name}`);
+
+function openChat() {
+	if (isChatHubAvailable.value) {
+		void chatPanelStore.open({ mode: 'chatHub' });
+	} else {
+		startChat('node');
+	}
+}
+
+function closeChat() {
+	if (isChatHubAvailable.value) {
+		chatPanelStore.close();
+	} else {
+		logsStore.toggleOpen(false);
+	}
+}
 
 async function handleClickExecute() {
 	workflowsStore.setSelectedTriggerNodeName(name);
@@ -72,7 +103,7 @@ async function handleClickExecute() {
 						:disabled="isExecuting"
 						:data-test-id="testId"
 						:label="i18n.baseText('chat.hide')"
-						@click.capture="logsStore.toggleOpen(false)"
+						@click.capture="closeChat"
 					/>
 					<KeyboardShortcutTooltip
 						v-else
@@ -86,7 +117,7 @@ async function handleClickExecute() {
 							:disabled="isExecuting"
 							:data-test-id="testId"
 							:label="i18n.baseText('chat.open')"
-							@click.capture="startChat('node')"
+							@click.capture="openChat"
 						/>
 					</KeyboardShortcutTooltip>
 				</template>
