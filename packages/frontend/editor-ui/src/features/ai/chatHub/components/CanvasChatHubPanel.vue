@@ -13,7 +13,12 @@ import { useI18n } from '@n8n/i18n';
 import { N8nIconButton, N8nScrollArea, N8nText, N8nTooltip } from '@n8n/design-system';
 import { useClipboard, useScroll } from '@vueuse/core';
 import { useToast } from '@/app/composables/useToast';
-import type { ChatHubSendMessageRequest, ChatModelDto, ChatSessionId } from '@n8n/api-types';
+import type {
+	AgentIconOrEmoji,
+	ChatHubSendMessageRequest,
+	ChatModelDto,
+	ChatSessionId,
+} from '@n8n/api-types';
 import { CHAT_TRIGGER_NODE_TYPE } from '@/app/constants';
 import { useChatStore } from '../chat.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
@@ -82,27 +87,50 @@ const workflowAgent = computed<ChatModelDto | null>(() => {
 	const workflowId = workflowsStore.workflowId;
 	if (!workflowId) return null;
 
+	const params = chatTriggerNode.value?.parameters;
+
+	// Read agent icon from the Chat Trigger node
+	const agentIcon = params?.agentIcon as AgentIconOrEmoji | undefined;
+
 	const agent = chatStore.getAgent(
 		{ provider: 'n8n', workflowId },
-		{ name: agentDisplayName.value, icon: null },
+		{ name: agentDisplayName.value, icon: agentIcon ?? null },
 	);
 
-	const options = chatTriggerNode.value?.parameters?.options as Record<string, unknown> | undefined;
-	if (options) {
-		return {
-			...agent,
-			metadata: {
-				...agent.metadata,
-				allowFileUploads: options.allowFileUploads === true,
-				allowedFilesMimeTypes:
-					typeof options.allowedFilesMimeTypes === 'string'
-						? options.allowedFilesMimeTypes
-						: agent.metadata.allowedFilesMimeTypes,
-			},
-		};
-	}
+	const options = params?.options as Record<string, unknown> | undefined;
 
-	return agent;
+	// Read agent description from the Chat Trigger node
+	const agentDescription = params?.agentDescription;
+	const description =
+		typeof agentDescription === 'string' && agentDescription.trim()
+			? agentDescription.trim()
+			: null;
+
+	// Read suggested prompts from the Chat Trigger node
+	const suggestedPromptsRaw = params?.suggestedPrompts as
+		| { prompts?: Array<{ text?: string; icon?: AgentIconOrEmoji }> }
+		| undefined;
+	const suggestedPrompts = suggestedPromptsRaw?.prompts
+		?.filter((p) => typeof p.text === 'string' && p.text.trim().length > 0)
+		.map((p) => ({ text: p.text as string, ...(p.icon ? { icon: p.icon } : {}) }));
+
+	return {
+		...agent,
+		...(description !== null ? { description } : {}),
+		...(suggestedPrompts?.length ? { suggestedPrompts } : {}),
+		...(options
+			? {
+					metadata: {
+						...agent.metadata,
+						allowFileUploads: options.allowFileUploads === true,
+						allowedFilesMimeTypes:
+							typeof options.allowedFilesMimeTypes === 'string'
+								? options.allowedFilesMimeTypes
+								: agent.metadata.allowedFilesMimeTypes,
+					},
+				}
+			: {}),
+	};
 });
 
 const chatMessages = computed(() => chatStore.getActiveMessages(sessionId.value));
@@ -164,6 +192,19 @@ const { arrivedState, measure } = useScroll(scrollContainerRef, {
 	offset: { bottom: 100 },
 });
 
+function scrollToBottom(smooth: boolean) {
+	scrollContainerRef.value?.scrollTo({
+		top: scrollableRef.value?.scrollHeight,
+		behavior: smooth ? 'smooth' : 'instant',
+	});
+}
+
+function scrollToMessage(messageId: string) {
+	scrollableRef.value?.querySelector(`[data-message-id="${messageId}"]`)?.scrollIntoView({
+		behavior: 'smooth',
+	});
+}
+
 // Scroll to the bottom when a new message is added
 watch(
 	() => chatMessages.value[chatMessages.value.length - 1]?.id,
@@ -189,19 +230,6 @@ watch(
 		sessionId.value = uuidv4();
 	},
 );
-
-function scrollToBottom(smooth: boolean) {
-	scrollContainerRef.value?.scrollTo({
-		top: scrollableRef.value?.scrollHeight,
-		behavior: smooth ? 'smooth' : 'instant',
-	});
-}
-
-function scrollToMessage(messageId: string) {
-	scrollableRef.value?.querySelector(`[data-message-id="${messageId}"]`)?.scrollIntoView({
-		behavior: 'smooth',
-	});
-}
 
 async function onSubmit(message: string, attachments: File[]) {
 	if (!message.trim() || isResponding.value || !workflowAgent.value) return;
@@ -230,6 +258,11 @@ async function handleRegenerateMessage(message: ChatMessageType) {
 		workflowAgent.value,
 		{} as ChatHubSendMessageRequest['credentials'],
 	);
+}
+
+function handleSelectPrompt(prompt: string) {
+	inputRef.value?.setText(prompt);
+	inputRef.value?.focus();
 }
 
 function focusInput() {
@@ -341,7 +374,11 @@ defineExpose({
 				ref="scrollable"
 				:class="{ [$style.scrollable]: true, [$style.isNewSession]: isNewSession }"
 			>
-				<ChatGreetings v-if="isNewSession" :selected-agent="workflowAgent" />
+				<ChatGreetings
+					v-if="isNewSession"
+					:selected-agent="workflowAgent"
+					@select-prompt="handleSelectPrompt"
+				/>
 
 				<div v-else role="log" aria-live="polite" :class="$style.messageList">
 					<ChatMessage
@@ -354,6 +391,7 @@ defineExpose({
 						:has-session-streaming="isResponding"
 						:cached-agent-display-name="workflowAgent?.name ?? null"
 						:cached-agent-icon="workflowAgent?.icon ?? null"
+						:accepted-mime-types="workflowAgent?.metadata.allowedFilesMimeTypes ?? ''"
 						@regenerate="handleRegenerateMessage"
 					/>
 				</div>
@@ -377,6 +415,7 @@ defineExpose({
 						:is-tools-selectable="false"
 						:is-new-session="isNewSession"
 						:show-credits-claimed-callout="false"
+						:show-dynamic-credentials-missing-callout="false"
 						:compact="props.floating"
 						ai-credits-quota="0"
 						@submit="onSubmit"
@@ -502,6 +541,10 @@ defineExpose({
 }
 
 .floating {
+	.scrollable {
+		padding-inline: var(--spacing--sm);
+	}
+
 	.promptContainer {
 		padding-block: var(--spacing--sm);
 	}
