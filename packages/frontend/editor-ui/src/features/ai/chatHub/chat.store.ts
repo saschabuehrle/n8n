@@ -9,7 +9,9 @@ import {
 	sendMessageApi,
 	sendMessageManualApi,
 	editMessageApi,
+	editMessageManualApi,
 	regenerateMessageApi,
+	regenerateMessageManualApi,
 	reconnectToSessionApi,
 	fetchConversationsApi as fetchSessionsApi,
 	fetchSingleConversationApi as fetchMessagesApi,
@@ -533,6 +535,32 @@ export const useChatStore = defineStore(STORES.CHAT_HUB, () => {
 		return availableInChat === true;
 	}
 
+	/**
+	 * Initialize workflowExecutionData scaffold so canvas push handlers can write
+	 * node results (makes nodes turn green during manual execution).
+	 */
+	function initManualExecutionScaffold() {
+		const workflowsStore = useWorkflowsStore();
+
+		workflowsStore.workflowExecutionData = {
+			id: IN_PROGRESS_EXECUTION_ID,
+			finished: false,
+			mode: 'manual',
+			status: 'running',
+			createdAt: new Date(),
+			startedAt: new Date(),
+			stoppedAt: undefined,
+			workflowId: workflowsStore.workflowId,
+			data: createRunExecutionData({
+				resultData: { runData: {} },
+			}),
+			workflowData: workflowsStore.workflow,
+		};
+
+		// Signal canvas that an execution is pending (null = waiting for execution ID)
+		workflowsStore.private.setActiveExecutionId(null);
+	}
+
 	async function sendMessage(
 		sessionId: ChatSessionId,
 		message: string,
@@ -600,32 +628,18 @@ export const useChatStore = defineStore(STORES.CHAT_HUB, () => {
 			}
 
 			if (useManualMode) {
-				const workflowsStore = useWorkflowsStore();
-
-				// Initialize workflowExecutionData scaffold so nodeExecuteAfter push
-				// handlers can write node results into it (makes nodes turn green).
-				workflowsStore.workflowExecutionData = {
-					id: IN_PROGRESS_EXECUTION_ID,
-					finished: false,
-					mode: 'manual',
-					status: 'running',
-					createdAt: new Date(),
-					startedAt: new Date(),
-					stoppedAt: undefined,
-					workflowId: workflowsStore.workflowId,
-					data: createRunExecutionData({
-						resultData: { runData: {} },
-					}),
-					workflowData: workflowsStore.workflow,
-				};
-
-				// Signal canvas that an execution is pending (null = waiting for execution ID)
-				workflowsStore.private.setActiveExecutionId(null);
+				initManualExecutionScaffold();
 
 				// model is guaranteed to be n8n type here (checked in isCanvasManualMode)
-				await sendMessageManualApi(rootStore.restApiContext, {
-					...payload,
-					model: agent.model as ChatHubN8nModel,
+				const { workflowId } = agent.model as ChatHubN8nModel;
+				await sendMessageManualApi(rootStore.restApiContext, workflowId, {
+					messageId,
+					sessionId,
+					message,
+					previousMessageId,
+					attachments,
+					agentName: agent.name,
+					timeZone: payload.timeZone,
 				});
 			} else {
 				await sendMessageApi(rootStore.restApiContext, payload);
@@ -704,12 +718,31 @@ export const useChatStore = defineStore(STORES.CHAT_HUB, () => {
 			chat_message_id: editId,
 		});
 
+		const useManualMode = isCanvasManualMode(agent.model);
+
 		try {
-			await editMessageApi(rootStore.restApiContext, {
-				sessionId,
-				editId,
-				payload,
-			});
+			if (useManualMode) {
+				initManualExecutionScaffold();
+
+				await editMessageManualApi(rootStore.restApiContext, {
+					workflowId: (agent.model as ChatHubN8nModel).workflowId,
+					sessionId,
+					editId,
+					payload: {
+						messageId: payload.messageId,
+						message: payload.message,
+						newAttachments: payload.newAttachments,
+						keepAttachmentIndices: payload.keepAttachmentIndices,
+						timeZone: payload.timeZone,
+					},
+				});
+			} else {
+				await editMessageApi(rootStore.restApiContext, {
+					sessionId,
+					editId,
+					payload,
+				});
+			}
 
 			// Note: Actual streaming content comes via Push events
 			// The messageId for the AI response will be set by handleWebSocketStreamBegin
@@ -754,12 +787,27 @@ export const useChatStore = defineStore(STORES.CHAT_HUB, () => {
 			chat_message_id: retryId,
 		});
 
+		const useManualMode = isCanvasManualMode(agent.model);
+
 		try {
-			await regenerateMessageApi(rootStore.restApiContext, {
-				sessionId,
-				retryId,
-				payload,
-			});
+			if (useManualMode) {
+				initManualExecutionScaffold();
+
+				await regenerateMessageManualApi(rootStore.restApiContext, {
+					workflowId: (agent.model as ChatHubN8nModel).workflowId,
+					sessionId,
+					retryId,
+					payload: {
+						timeZone: payload.timeZone,
+					},
+				});
+			} else {
+				await regenerateMessageApi(rootStore.restApiContext, {
+					sessionId,
+					retryId,
+					payload,
+				});
+			}
 
 			// Note: Actual streaming content comes via Push events
 			// The messageId for the AI response will be set by handleWebSocketStreamBegin

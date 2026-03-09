@@ -300,14 +300,20 @@ export class ChatHubWorkflowService {
 		model: ChatHubConversationModel,
 		user: User,
 		trx: EntityManager,
+		manual?: boolean,
 	): Promise<{ allowFileUploads: boolean; allowedFilesMimeTypes: string }> {
 		if (model.provider === 'n8n') {
 			const workflow = await this.workflowFinderService.findWorkflowForUser(
 				model.workflowId,
 				user,
-				['workflow:execute-chat'],
-				{ includeTags: false, includeParentFolder: false, includeActiveVersion: true, em: trx },
+				manual ? ['workflow:execute'] : ['workflow:execute-chat'],
+				{ includeTags: false, includeParentFolder: false, includeActiveVersion: !manual, em: trx },
 			);
+
+			if (manual) {
+				if (!workflow) throw new BadRequestError('Workflow not found');
+				return this.resolveWorkflowAttachmentPolicy(workflow.nodes);
+			}
 
 			if (!workflow?.activeVersion) {
 				throw new BadRequestError('Workflow not found');

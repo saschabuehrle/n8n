@@ -8,6 +8,7 @@ import { useToast } from '@/app/composables/useToast';
 import type {
 	AgentIconOrEmoji,
 	ChatHubSendMessageRequest,
+	ChatMessageId,
 	ChatModelDto,
 	ChatSessionId,
 } from '@n8n/api-types';
@@ -48,6 +49,7 @@ const isPoppedOut = computed(() => chatPanelStore.isPoppedOut);
 
 // Session management - one session per panel instance, keyed to the workflow
 const sessionId = ref<ChatSessionId>(uuidv4());
+const editingMessageId = ref<ChatMessageId>();
 
 const inputRef = useTemplateRef('inputRef');
 const scrollableRef = useTemplateRef('scrollable');
@@ -192,12 +194,42 @@ async function onStop() {
 async function handleRegenerateMessage(message: ChatMessageType) {
 	if (isResponding.value || message.type !== 'ai' || !workflowAgent.value) return;
 
+	editingMessageId.value = undefined;
+
 	await chatStore.regenerateMessage(
 		sessionId.value,
 		message.id,
 		workflowAgent.value,
 		{} as ChatHubSendMessageRequest['credentials'],
 	);
+}
+
+function handleStartEditMessage(messageId: string) {
+	editingMessageId.value = messageId;
+}
+
+function handleCancelEditMessage() {
+	editingMessageId.value = undefined;
+}
+
+async function handleEditMessage(
+	content: string,
+	keptAttachmentIndices: number[],
+	newFiles: File[],
+) {
+	if (!editingMessageId.value || isResponding.value || !workflowAgent.value) return;
+
+	await chatStore.editMessage(
+		sessionId.value,
+		editingMessageId.value,
+		content,
+		workflowAgent.value,
+		{} as ChatHubSendMessageRequest['credentials'],
+		keptAttachmentIndices,
+		newFiles,
+	);
+
+	editingMessageId.value = undefined;
 }
 
 function handleSelectPrompt(prompt: string) {
@@ -338,12 +370,15 @@ defineExpose({
 						:key="message.id"
 						:message="message"
 						:compact="false"
-						:is-editing="false"
-						:is-edit-submitting="false"
+						:is-editing="editingMessageId === message.id"
+						:is-edit-submitting="chatStore.streaming?.revisionOfMessageId === message.id"
 						:has-session-streaming="isResponding"
 						:cached-agent-display-name="workflowAgent?.name ?? null"
 						:cached-agent-icon="workflowAgent?.icon ?? null"
 						:accepted-mime-types="workflowAgent?.metadata.allowedFilesMimeTypes ?? ''"
+						@start-edit="handleStartEditMessage(message.id)"
+						@cancel-edit="handleCancelEditMessage"
+						@update="handleEditMessage"
 						@regenerate="handleRegenerateMessage"
 					/>
 				</div>

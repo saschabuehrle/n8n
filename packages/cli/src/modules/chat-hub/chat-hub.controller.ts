@@ -5,7 +5,9 @@ import {
 	ChatHubConversationsResponse,
 	ChatHubConversationResponse,
 	ChatHubEditMessageRequest,
+	ChatHubManualEditMessageRequest,
 	ChatHubRegenerateMessageRequest,
+	ChatHubManualRegenerateMessageRequest,
 	ChatHubUpdateConversationRequest,
 	ChatSessionId,
 	ChatMessageId,
@@ -27,6 +29,7 @@ import {
 	Post,
 	Body,
 	GlobalScope,
+	ProjectScope,
 	Get,
 	Delete,
 	Param,
@@ -169,11 +172,12 @@ export class ChatHubController {
 	 * Requires workflow:execute — not available to chat-only users.
 	 * Passes pushRef header so the execution sends canvas events.
 	 */
-	@GlobalScope('workflow:execute')
-	@Post('/conversations/send/manual')
+	@ProjectScope('workflow:execute')
+	@Post('/conversations/send/manual/:workflowId')
 	async sendMessageManual(
 		req: AuthenticatedRequest,
 		_res: Response,
+		@Param('workflowId') workflowId: string,
 		@Body payload: ChatHubManualSendMessageRequest,
 	): Promise<ChatSendMessageResponse> {
 		const pushRef = req.headers['push-ref'] as string | undefined;
@@ -185,6 +189,8 @@ export class ChatHubController {
 			req.user,
 			{
 				...payload,
+				model: { provider: 'n8n' as const, workflowId },
+				credentials: {},
 				userId: req.user.id,
 			},
 			extractAuthenticationMetadata(req),
@@ -221,6 +227,40 @@ export class ChatHubController {
 		};
 	}
 
+	@ProjectScope('workflow:execute')
+	@Post('/conversations/:sessionId/messages/:messageId/edit/manual/:workflowId')
+	async editMessageManual(
+		req: AuthenticatedRequest,
+		_res: Response,
+		@Param('workflowId') workflowId: string,
+		@Param('sessionId') sessionId: ChatSessionId,
+		@Param('messageId') editId: ChatMessageId,
+		@Body payload: ChatHubManualEditMessageRequest,
+	): Promise<ChatSendMessageResponse> {
+		const pushRef = req.headers['push-ref'] as string | undefined;
+		if (!pushRef) {
+			throw new BadRequestError('push-ref header is required for manual execution');
+		}
+
+		await this.chatService.editMessageManual(
+			req.user,
+			{
+				...payload,
+				model: { provider: 'n8n' as const, workflowId },
+				credentials: {},
+				sessionId,
+				editId,
+				userId: req.user.id,
+			},
+			extractAuthenticationMetadata(req),
+			pushRef,
+		);
+
+		return {
+			status: 'streaming',
+		};
+	}
+
 	@GlobalScope('chatHub:message')
 	@Post('/conversations/:sessionId/messages/:messageId/regenerate')
 	async regenerateMessage(
@@ -239,6 +279,40 @@ export class ChatHubController {
 				userId: req.user.id,
 			},
 			extractAuthenticationMetadata(req),
+		);
+
+		return {
+			status: 'streaming',
+		};
+	}
+
+	@ProjectScope('workflow:execute')
+	@Post('/conversations/:sessionId/messages/:messageId/regenerate/manual/:workflowId')
+	async regenerateMessageManual(
+		req: AuthenticatedRequest,
+		_res: Response,
+		@Param('workflowId') workflowId: string,
+		@Param('sessionId') sessionId: ChatSessionId,
+		@Param('messageId') retryId: ChatMessageId,
+		@Body payload: ChatHubManualRegenerateMessageRequest,
+	): Promise<ChatSendMessageResponse> {
+		const pushRef = req.headers['push-ref'] as string | undefined;
+		if (!pushRef) {
+			throw new BadRequestError('push-ref header is required for manual execution');
+		}
+
+		await this.chatService.regenerateAIMessageManual(
+			req.user,
+			{
+				...payload,
+				model: { provider: 'n8n' as const, workflowId },
+				credentials: {},
+				sessionId,
+				retryId,
+				userId: req.user.id,
+			},
+			extractAuthenticationMetadata(req),
+			pushRef,
 		);
 
 		return {

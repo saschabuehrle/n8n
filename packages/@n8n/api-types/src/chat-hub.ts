@@ -352,21 +352,15 @@ export class ChatHubSendMessageRequest extends Z.class({
 
 /**
  * Request schema for sending a message via the manual (draft) execution path.
- * Same shape as ChatHubSendMessageRequest — the endpoint itself signals "use draft from DB".
+ * The workflowId comes from the URL param; model and credentials are not needed
+ * because the draft workflow provides its own configuration.
  * Requires workflow:execute permission (not available to chat-only users).
  */
 export class ChatHubManualSendMessageRequest extends Z.class({
 	messageId: z.string().uuid(),
 	sessionId: z.string().uuid(),
 	message: z.string(),
-	model: n8nModelSchema,
 	previousMessageId: z.string().uuid().nullable(),
-	credentials: z.record(
-		z.object({
-			id: z.string(),
-			name: z.string(),
-		}),
-	),
 	attachments: z.array(chatAttachmentSchema),
 	agentName: z.string().optional(),
 	timeZone: TimeZoneSchema,
@@ -383,6 +377,13 @@ export class ChatHubRegenerateMessageRequest extends Z.class({
 	timeZone: TimeZoneSchema,
 }) {}
 
+/**
+ * Manual (draft) regenerate — workflowId comes from the URL param.
+ */
+export class ChatHubManualRegenerateMessageRequest extends Z.class({
+	timeZone: TimeZoneSchema,
+}) {}
+
 export class ChatHubEditMessageRequest extends Z.class({
 	message: z.string(),
 	messageId: z.string().uuid(),
@@ -393,6 +394,17 @@ export class ChatHubEditMessageRequest extends Z.class({
 			name: z.string(),
 		}),
 	),
+	newAttachments: z.array(chatAttachmentSchema),
+	keepAttachmentIndices: z.array(z.number()),
+	timeZone: TimeZoneSchema,
+}) {}
+
+/**
+ * Manual (draft) edit — workflowId comes from the URL param.
+ */
+export class ChatHubManualEditMessageRequest extends Z.class({
+	message: z.string(),
+	messageId: z.string().uuid(),
 	newAttachments: z.array(chatAttachmentSchema),
 	keepAttachmentIndices: z.array(z.number()),
 	timeZone: TimeZoneSchema,

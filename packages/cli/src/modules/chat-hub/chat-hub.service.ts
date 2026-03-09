@@ -19,6 +19,7 @@ import { ErrorReporter } from 'n8n-core';
 import {
 	CHAT_TRIGGER_NODE_TYPE,
 	OperationalError,
+	type INode,
 	type INodeCredentials,
 	type IBinaryData,
 	UnexpectedError,
@@ -625,6 +626,21 @@ export class ChatHubService {
 				const messages = Object.fromEntries((session.messages ?? []).map((m) => [m.id, m]));
 				const history = this.buildMessageHistory(messages, previousMessageId);
 
+				// Validate attachments against the draft workflow's upload policy
+				if (attachments.length > 0) {
+					const policy = await this.chatHubWorkflowService.getAttachmentPolicy(
+						model,
+						user,
+						trx,
+						true,
+					);
+					this.chatHubAttachmentService.validateAttachments(
+						attachments,
+						policy.allowFileUploads,
+						policy.allowedFilesMimeTypes,
+					);
+				}
+
 				processedAttachments = await this.chatHubAttachmentService.store(
 					sessionId,
 					messageId,
@@ -641,7 +657,8 @@ export class ChatHubService {
 					trx,
 				);
 
-				const tools = await this.chatHubToolService.getToolDefinitionsForSession(sessionId, trx);
+				// Manual mode only supports n8n provider — workflow has its own tools
+				const tools: INode[] = [];
 
 				const replyWorkflow = await this.chatHubWorkflowService.prepareReplyWorkflow(
 					user,
@@ -853,6 +870,161 @@ export class ChatHubService {
 	}
 
 	/**
+	 * Edit a message using the draft (unpublished) workflow version.
+	 * Requires workflow:execute permission. Passes pushRef for canvas execution events.
+	 */
+	async editMessageManual(
+		user: User,
+		payload: EditMessagePayload,
+		executionMetadata: ChatHubAuthenticationMetadata,
+		pushRef: string,
+	): Promise<void> {
+		const { sessionId, editId, messageId, message, model, credentials, timeZone } = payload;
+		const tz = timeZone ?? this.globalConfig.generic.timezone;
+
+		if (model.provider !== 'n8n') {
+			throw new BadRequestError('Manual execution is only supported for n8n workflow agents');
+		}
+
+		let result: {
+			workflow: PreparedChatWorkflow | null;
+			combinedAttachments: IBinaryData[];
+		} | null = null;
+		let newStoredAttachments: IBinaryData[] = [];
+
+		try {
+			result = await this.messageRepository.manager.transaction(async (trx) => {
+				const session = await this.getChatSession(user, sessionId, trx);
+				if (!session) {
+					throw new NotFoundError('Chat session not found');
+				}
+
+				const messageToEdit = await this.getChatMessage(session.id, editId, [], trx);
+
+				if (messageToEdit.type === 'ai') {
+					throw new BadRequestError('Editing AI messages is not supported');
+				}
+
+				if (messageToEdit.type === 'human') {
+					const messages = Object.fromEntries((session.messages ?? []).map((m) => [m.id, m]));
+					const history = this.buildMessageHistory(messages, messageToEdit.previousMessageId);
+
+					const revisionOfMessageId = messageToEdit.revisionOfMessageId ?? messageToEdit.id;
+					const originalAttachments = messageToEdit.attachments ?? [];
+
+					const keptAttachments = payload.keepAttachmentIndices.flatMap((index) => {
+						const attachment = originalAttachments[index];
+						return attachment ? [attachment] : [];
+					});
+
+					// Validate new attachments against the draft workflow's upload policy
+					if (payload.newAttachments.length > 0) {
+						const policy = await this.chatHubWorkflowService.getAttachmentPolicy(
+							model,
+							user,
+							trx,
+							true,
+						);
+						this.chatHubAttachmentService.validateAttachments(
+							payload.newAttachments,
+							policy.allowFileUploads,
+							policy.allowedFilesMimeTypes,
+						);
+					}
+
+					newStoredAttachments =
+						payload.newAttachments.length > 0
+							? await this.chatHubAttachmentService.store(
+									sessionId,
+									messageId,
+									payload.newAttachments,
+								)
+							: [];
+
+					const attachments = [...keptAttachments, ...newStoredAttachments];
+
+					await this.messageRepository.createHumanMessage(
+						payload,
+						attachments,
+						user,
+						messageToEdit.previousMessageId,
+						model,
+						revisionOfMessageId,
+						trx,
+					);
+
+					// Manual mode only supports n8n provider — workflow has its own tools
+					const tools: INode[] = [];
+
+					const workflow = await this.chatHubWorkflowService.prepareReplyWorkflow(
+						user,
+						sessionId,
+						credentials,
+						model,
+						history,
+						message,
+						tools,
+						attachments,
+						tz,
+						trx,
+						executionMetadata,
+						true, // manual
+					);
+
+					return { workflow, combinedAttachments: attachments };
+				}
+
+				throw new BadRequestError('Only human and AI messages can be edited');
+			});
+		} catch (error) {
+			if (newStoredAttachments.length > 0) {
+				try {
+					await this.chatHubAttachmentService.deleteAttachments(newStoredAttachments);
+				} catch {
+					this.errorReporter.warn(`Could not clean up ${newStoredAttachments.length} files`);
+				}
+			}
+
+			throw error;
+		}
+
+		if (!result?.workflow) {
+			return;
+		}
+
+		const { workflow } = result;
+
+		// Broadcast message edit to all user connections for cross-client sync
+		await this.chatStreamService.sendMessageEdit({
+			userId: user.id,
+			sessionId,
+			revisionOfMessageId: editId,
+			messageId,
+			content: message,
+			attachments: result.combinedAttachments.map((a) => ({
+				id: a.id!,
+				fileName: a.fileName ?? 'file',
+				mimeType: a.mimeType,
+			})),
+		});
+
+		// Start the workflow execution with pushRef for canvas events
+		void this.executeChatWorkflowWithCleanup(
+			user,
+			model,
+			workflow,
+			sessionId,
+			messageId,
+			null,
+			null,
+			{},
+			'',
+			[],
+			pushRef,
+		);
+	}
+
+	/**
 	 * Regenerate an AI message and stream via Push events.
 	 * Returns immediately; streaming happens in background.
 	 */
@@ -929,6 +1101,94 @@ export class ChatHubService {
 			{},
 			'',
 			[],
+		);
+	}
+
+	/**
+	 * Regenerate an AI message using the draft (unpublished) workflow version.
+	 * Requires workflow:execute permission. Passes pushRef for canvas execution events.
+	 */
+	async regenerateAIMessageManual(
+		user: User,
+		payload: RegenerateMessagePayload,
+		executionMetadata: ChatHubAuthenticationMetadata,
+		pushRef: string,
+	): Promise<void> {
+		const { sessionId, retryId, model, credentials, timeZone } = payload;
+		const tz = timeZone ?? this.globalConfig.generic.timezone;
+
+		if (model.provider !== 'n8n') {
+			throw new BadRequestError('Manual execution is only supported for n8n workflow agents');
+		}
+
+		const { retryOfMessageId, previousMessageId, workflow } =
+			await this.messageRepository.manager.transaction(async (trx) => {
+				const session = await this.getChatSession(user, sessionId, trx);
+				if (!session) {
+					throw new NotFoundError('Chat session not found');
+				}
+
+				const messageToRetry = await this.getChatMessage(session.id, retryId, [], trx);
+
+				if (messageToRetry.type !== 'ai') {
+					throw new BadRequestError('Can only retry AI messages');
+				}
+
+				const messages = Object.fromEntries((session.messages ?? []).map((m) => [m.id, m]));
+				const history = this.buildMessageHistory(messages, messageToRetry.previousMessageId);
+
+				const lastHumanMessage = history.filter((m) => m.type === 'human').pop();
+				if (!lastHumanMessage) {
+					throw new BadRequestError('No human message found to base the retry on');
+				}
+
+				const lastHumanMessageIndex = history.indexOf(lastHumanMessage);
+				if (lastHumanMessageIndex !== -1) {
+					history.splice(lastHumanMessageIndex);
+				}
+
+				const retryOfMessageId = messageToRetry.retryOfMessageId ?? messageToRetry.id;
+				const message = lastHumanMessage ? lastHumanMessage.content : '';
+				const attachments = lastHumanMessage.attachments ?? [];
+
+				// Manual mode only supports n8n provider — workflow has its own tools
+				const tools: INode[] = [];
+
+				const workflow = await this.chatHubWorkflowService.prepareReplyWorkflow(
+					user,
+					sessionId,
+					credentials,
+					model,
+					history,
+					message,
+					tools,
+					attachments,
+					tz,
+					trx,
+					executionMetadata,
+					true, // manual
+				);
+
+				return {
+					previousMessageId: lastHumanMessage.id,
+					retryOfMessageId,
+					workflow,
+				};
+			});
+
+		// Start the workflow execution with pushRef for canvas events
+		void this.executeChatWorkflowWithCleanup(
+			user,
+			model,
+			workflow,
+			sessionId,
+			previousMessageId,
+			retryOfMessageId,
+			null,
+			{},
+			'',
+			[],
+			pushRef,
 		);
 	}
 
