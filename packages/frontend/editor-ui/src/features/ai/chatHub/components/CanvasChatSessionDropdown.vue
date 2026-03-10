@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, inject, ref, watch } from 'vue';
 import { useI18n } from '@n8n/i18n';
 import { N8nIcon, N8nText } from '@n8n/design-system';
 import {
@@ -12,6 +12,7 @@ import {
 	DropdownMenuTrigger,
 } from 'reka-ui';
 import type { ChatHubSessionDto, ChatSessionId } from '@n8n/api-types';
+import { PopOutWindowKey } from '@/app/constants';
 import { useChatStore } from '../chat.store';
 import { groupConversationsByDate } from '../chat.utils';
 
@@ -27,10 +28,14 @@ const emit = defineEmits<{
 
 const i18n = useI18n();
 const chatStore = useChatStore();
+const popOutWindow = inject(PopOutWindowKey, ref<Window | undefined>());
+const isInPopOut = computed(() => !!popOutWindow.value);
+const portalTarget = computed(() => popOutWindow.value?.document.body);
 
 const isOpen = ref(false);
 const isLoading = ref(false);
 const hasFetchedForWorkflow = ref(false);
+const contentRef = ref<InstanceType<typeof DropdownMenuContent> | null>(null);
 
 const workflowSessions = computed(() => {
 	const ids = chatStore.sessions.ids ?? [];
@@ -76,10 +81,43 @@ watch(
 		hasFetchedForWorkflow.value = false;
 	},
 );
+
+// Custom dismiss for cross-window portals (pop-out chat window).
+// reka-ui's DismissableLayer captures ownerDocument during setup when the
+// element ref is still null, falling back to globalThis.document — the main
+// window's document. So the dismiss pointerdown listener never fires in the
+// pop-out window. This watcher adds one on the correct document.
+// NOTE: modal=false (set above) prevents reka-ui from setting pointer-events:none.
+watch(isOpen, (open, _oldValue, onCleanup) => {
+	const target = portalTarget.value;
+	if (!target || !open) return;
+
+	const targetDoc = target.ownerDocument;
+	if (!targetDoc || targetDoc === document) return;
+
+	let handler: ((e: PointerEvent) => void) | undefined;
+	const timerId = setTimeout(() => {
+		handler = (e: PointerEvent) => {
+			const contentEl = contentRef.value?.$el as HTMLElement | undefined;
+			if (contentEl?.contains(e.target as Node)) return;
+			setTimeout(() => {
+				if (isOpen.value) {
+					isOpen.value = false;
+				}
+			}, 0);
+		};
+		targetDoc.addEventListener('pointerdown', handler);
+	}, 0);
+
+	onCleanup(() => {
+		clearTimeout(timerId);
+		if (handler) targetDoc.removeEventListener('pointerdown', handler);
+	});
+});
 </script>
 
 <template>
-	<DropdownMenuRoot :open="isOpen" @update:open="handleOpenChange">
+	<DropdownMenuRoot :modal="!isInPopOut" :open="isOpen" @update:open="handleOpenChange">
 		<DropdownMenuTrigger
 			:class="[$style.trigger, { [$style.open]: isOpen }]"
 			:title="
@@ -95,8 +133,9 @@ watch(
 			<N8nIcon icon="chevron-down" size="small" :class="$style.chevron" />
 		</DropdownMenuTrigger>
 
-		<DropdownMenuPortal>
+		<DropdownMenuPortal v-bind="portalTarget ? { to: portalTarget } : {}">
 			<DropdownMenuContent
+				ref="contentRef"
 				:class="$style.content"
 				:side-offset="4"
 				align="start"
