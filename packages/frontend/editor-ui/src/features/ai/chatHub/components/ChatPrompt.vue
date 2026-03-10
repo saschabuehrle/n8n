@@ -12,7 +12,7 @@ import {
 	N8nTooltip,
 	N8nCallout,
 } from '@n8n/design-system';
-import { useElementSize, useSpeechRecognition } from '@vueuse/core';
+import { useSpeechRecognition } from '@vueuse/core';
 import { computed, ref, useTemplateRef, watch } from 'vue';
 import ToolsSelector from './ToolsSelector.vue';
 import {
@@ -56,8 +56,6 @@ const fileInputRef = useTemplateRef<HTMLInputElement>('fileInputRef');
 const message = ref('');
 const committedSpokenMessage = ref('');
 const attachments = ref<File[]>([]);
-const attachmentsEl = useTemplateRef('attachmentsEl');
-const attachmentsElSize = useElementSize(attachmentsEl, undefined, { box: 'border-box' });
 
 const toast = useToast();
 const i18n = useI18n();
@@ -94,6 +92,15 @@ const showMissingAgentCallout = computed(() => props.messagingState === 'missing
 const showMissingCredentialsCallout = computed(
 	() => props.messagingState === 'missingCredentials' && !!llmProvider.value,
 );
+
+const calloutVisible = computed(() => {
+	return (
+		showMissingAgentCallout.value ||
+		showMissingCredentialsCallout.value ||
+		props.showDynamicCredentialsMissingCallout ||
+		props.showCreditsClaimedCallout
+	);
+});
 
 function onMic() {
 	committedSpokenMessage.value = message.value;
@@ -158,6 +165,10 @@ function handleKeydownTextarea(e: KeyboardEvent) {
 		speechInput.stop();
 		emit('submit', trimmed, attachments.value);
 	}
+}
+
+function handleClickInputWrapper() {
+	inputRef.value?.focus();
 }
 
 watch(speechInput.result, (spoken) => {
@@ -229,21 +240,8 @@ defineExpose({
 </script>
 
 <template>
-	<form
-		:class="$style.prompt"
-		:style="{ '--attachments-el--height': `${attachmentsElSize.height.value}px` }"
-		@submit.prevent="handleSubmitForm"
-	>
-		<input
-			ref="fileInputRef"
-			type="file"
-			:class="$style.fileInput"
-			:accept="acceptedMimeTypes"
-			multiple
-			@change="handleFileSelect"
-		/>
-
-		<div :class="$style.header">
+	<form :class="$style.prompt" @submit.prevent="handleSubmitForm">
+		<div :class="$style.inputWrap">
 			<N8nCallout
 				v-if="showMissingAgentCallout"
 				icon="info"
@@ -538,10 +536,26 @@ defineExpose({
 </template>
 
 <style lang="scss" module>
+.prompt {
+	width: 100%;
+	display: grid;
+	place-items: center;
+}
+
+.inputWrap {
+	position: relative;
+	display: flex;
+	align-items: center;
+	flex-direction: column;
+	width: 100%;
+}
+
 .callout {
+	width: 100%;
 	margin: -1px;
 	padding: var(--spacing--sm);
 	border-radius: 16px 16px 0 0;
+	box-shadow: 0 10px 24px 0 #00000010;
 }
 
 .closeButton {
@@ -552,22 +566,29 @@ defineExpose({
 	display: none;
 }
 
-.prompt {
-	width: 100%;
-	position: relative;
+.inputWrapper {
 	display: flex;
 	flex-direction: column;
-	gap: var(--spacing--md);
+	gap: var(--spacing--xs);
+	width: 100%;
+	padding: var(--spacing--sm);
+	border: 1px solid var(--color--foreground--tint-1);
+	border-radius: 16px;
+	box-shadow: 0 10px 24px 0 #00000010;
+	background-color: var(--color--background--light-2);
+
+	&:focus-within {
+		border-color: var(--color--primary);
+	}
 
 	& textarea {
 		font-size: var(--font-size--md);
 		line-height: 1.5em;
-		padding: var(--spacing--sm);
-		padding-top: calc(var(--spacing--sm) + var(--attachments-el--height));
-		padding-bottom: 64px;
 		color: var(--color--text--shade-1);
-		box-shadow: 0 10px 24px 0 #00000010;
-		border-radius: 16px;
+		border: none;
+		box-shadow: none;
+		padding: 0;
+		border-radius: 0;
 
 		&::placeholder {
 			color: var(--color--text--tint-1);
@@ -575,27 +596,24 @@ defineExpose({
 	}
 
 	:global(.n8n-input__wrapper) {
-		--input--radius: 16px;
+		--input--border--shadow: 0 0 0 0 transparent;
+		--input--border--shadow--hover: 0 0 0 0 transparent;
+		--input--border--shadow--focus: 0 0 0 0 transparent;
+		--input--shadow: 0 0 0 0 transparent;
+		--input--shadow--hover: 0 0 0 0 transparent;
+		--input--shadow--focus: 0 0 0 0 transparent;
+		--input--radius: 0;
+		--input--color--background: transparent;
+		outline: none;
+
+		&:focus-within {
+			outline: none;
+		}
 	}
 
-	&:has(.callout) textarea {
-		padding-top: calc(
-			var(--spacing--sm) + var(--attachments-el--height) + 52px /* callout height */
-		);
-	}
-}
-
-.header,
-.footer {
-	position: absolute;
-	width: calc(100% - 2px);
-	z-index: 10;
-	background: var(--color--background--light-2);
-	border-radius: 16px;
-	pointer-events: none; /* click to focus textarea */
-
-	& > * {
-		pointer-events: auto;
+	&.calloutVisible {
+		border-top: none;
+		border-radius: 0 0 16px 16px;
 	}
 
 	&.compact {
@@ -627,45 +645,20 @@ defineExpose({
 	}
 }
 
-.header {
-	top: 1px;
-}
-
 .footer {
-	bottom: 1px;
-	padding: var(--spacing--sm);
 	display: flex;
 	align-items: flex-end;
 	justify-content: space-between;
 	gap: var(--spacing--sm);
 }
 
+.tools {
+	flex-grow: 1;
+}
+
 .toolsButton {
 	/* maintain the same height with other buttons regardless of selected tools */
 	height: 30px;
-}
-
-.iconStack {
-	display: flex;
-	align-items: center;
-	position: relative;
-}
-
-.icon {
-	padding: var(--spacing--4xs);
-	background-color: var(--button--color--background--secondary);
-	border-radius: 50%;
-	outline: 2px var(--color--background--light-3) solid;
-}
-
-.iconOverlap {
-	margin-left: -6px;
-}
-
-.iconFallback {
-	display: flex;
-	align-items: center;
-	justify-content: center;
 }
 
 .actions {
@@ -682,8 +675,6 @@ defineExpose({
 	display: flex;
 	flex-wrap: wrap;
 	gap: var(--spacing--2xs);
-	padding: var(--spacing--sm);
-	padding-bottom: 0;
 }
 
 .recording {
