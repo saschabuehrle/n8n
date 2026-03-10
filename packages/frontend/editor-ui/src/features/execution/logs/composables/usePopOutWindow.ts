@@ -169,8 +169,8 @@ export function usePopOutWindow({
 	}
 
 	function hidePopOut() {
-		if (content.value) {
-			container.value?.appendChild(content.value);
+		if (content.value && container.value?.isConnected) {
+			container.value.appendChild(content.value);
 		}
 		popOutWindow.value?.close();
 		popOutWindow.value = undefined;

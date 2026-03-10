@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
+import { computed, ref, useTemplateRef, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { useChatPanelStore } from '@/features/ai/assistant/chatPanel.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
@@ -30,7 +30,7 @@ usePopOutWindow({
 	content: popOutContent,
 	shouldPopOut,
 	onRequestClose: () => {
-		chatPanelStore.setPreferPoppedOut(false);
+		chatPanelStore.close();
 	},
 });
 
@@ -41,19 +41,12 @@ watch(
 	() => route.meta.nodeView,
 	(isNodeView) => {
 		if (!isNodeView && isPoppedOut.value) {
-			chatPanelStore.setPreferPoppedOut(false);
+			chatPanelStore.close();
 		}
 	},
 );
 
-async function onClose() {
-	if (isPoppedOut.value) {
-		// When popped out, first return the DOM to the main document,
-		// then close the panel. If we call close() directly, Vue tries to
-		// unmount components whose DOM is in the pop-out window's document.
-		chatPanelStore.setPreferPoppedOut(false);
-		await nextTick();
-	}
+function onClose() {
 	chatPanelStore.close();
 }
 
