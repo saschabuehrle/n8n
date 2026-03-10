@@ -146,13 +146,26 @@ export const useChatPanelStore = defineStore(STORES.CHAT_PANEL, () => {
 		const wasPoppedOut = chatPanelStateStore.isPoppedOut;
 
 		if (wasPoppedOut) {
-			// When popped out, first return the DOM to the main document by
-			// unsetting isPoppedOut (which triggers usePopOutWindow's watcher),
-			// then finish closing after Vue has flushed so the v-if unmount
-			// operates on nodes that are back in the main document.
+			// Only set isPoppedOut = false. This triggers the shouldPopOut watcher
+			// in usePopOutWindow → hidePopOut() moves DOM content back to the main
+			// document. Don't change activeMode or isOpen yet — those would make
+			// isVisible false and trigger Vue to patch DOM that's still in the
+			// pop-out window, causing cross-document insertBefore errors.
 			chatPanelStateStore.isPoppedOut = false;
-			void nextTick(() => finishClose(wasChatHub));
+			void nextTick(() => {
+				// Content is safely back in the main document. Now reset mode
+				// (unmounts CanvasChatHubPanel's push handler) and finish closing.
+				if (wasChatHub) {
+					chatPanelStateStore.activeMode = 'builder';
+				}
+				finishClose(wasChatHub);
+			});
 		} else {
+			// Reset chatHub mode before closing so CanvasChatHubPanel unmounts
+			// via v-if and its push handler gets properly terminated.
+			if (wasChatHub) {
+				chatPanelStateStore.activeMode = 'builder';
+			}
 			finishClose(wasChatHub);
 		}
 	}
@@ -294,11 +307,6 @@ export const useChatPanelStore = defineStore(STORES.CHAT_PANEL, () => {
 			const enabledViews = getEnabledViewsForMode(chatPanelStateStore.activeMode);
 
 			if (!isEnabledView(newRoute, enabledViews)) {
-				// Reset chatHub mode before closing so CanvasChatHubPanel unmounts
-				// via v-if and its push handler gets properly terminated
-				if (chatPanelStateStore.activeMode === 'chatHub') {
-					chatPanelStateStore.activeMode = 'builder';
-				}
 				close();
 			} else if (
 				chatPanelStateStore.activeMode === 'builder' &&
