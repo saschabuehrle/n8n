@@ -127,6 +127,7 @@ import CanvasChatButton from '@/features/workflows/canvas/components/elements/bu
 import { useFocusPanelStore } from '@/app/stores/focusPanel.store';
 import { useEmptyStateBuilderPromptStore } from '@/experiments/emptyStateBuilderPrompt/stores/emptyStateBuilderPrompt.store';
 import { useChatPanelStore } from '@/features/ai/assistant/chatPanel.store';
+import { useChatHubPanelStore } from '@/features/ai/chatHub/chatHubPanel.store';
 import { useKeybindings } from '@/app/composables/useKeybindings';
 import { type ContextMenuAction } from '@/features/shared/contextMenu/composables/useContextMenuItems';
 import { useExperimentalNdvStore } from '@/features/workflows/canvas/experimental/experimentalNdv.store';
@@ -200,6 +201,7 @@ const experimentalNdvStore = useExperimentalNdvStore();
 const collaborationStore = useCollaborationStore();
 const emptyStateBuilderPromptStore = useEmptyStateBuilderPromptStore();
 const chatPanelStore = useChatPanelStore();
+const chatHubPanelStore = useChatHubPanelStore();
 
 const workflowState = injectWorkflowState();
 
@@ -1220,20 +1222,18 @@ const isChatHubAvailable = computed(() => {
 	);
 });
 
-const isChatHubPanelOpen = computed(
-	() => chatPanelStore.isOpen && chatPanelStore.isChatHubModeActive,
-);
+const isChatHubPanelOpen = computed(() => chatHubPanelStore.isOpen);
 
 // Close chat hub panel when availableInChat is toggled off
 watch(isChatHubAvailable, (available) => {
 	if (!available && isChatHubPanelOpen.value) {
-		chatPanelStore.close();
+		chatHubPanelStore.close();
 	}
 });
 
 function onOpenChat() {
 	if (isChatHubAvailable.value) {
-		void chatPanelStore.open({ mode: 'chatHub' });
+		chatHubPanelStore.open();
 	} else {
 		startChat('main');
 	}
@@ -1242,9 +1242,9 @@ function onOpenChat() {
 function onToggleChat() {
 	if (isChatHubAvailable.value) {
 		if (isChatHubPanelOpen.value) {
-			chatPanelStore.close();
+			chatHubPanelStore.close();
 		} else {
-			void chatPanelStore.open({ mode: 'chatHub' });
+			chatHubPanelStore.open();
 		}
 	} else {
 		if (isLogsPanelOpen.value) {

@@ -43,8 +43,6 @@ watch(
 const askAssistantBuildRef = ref<InstanceType<typeof AskAssistantBuild>>();
 const askAssistantChatRef = ref<InstanceType<typeof AskAssistantChat>>();
 
-const isFullscreen = computed(() => chatPanelStore.isFullscreen);
-
 const chatWidth = computed(() => chatPanelStore.width);
 
 function onResize(data: { direction: string; x: number; width: number }) {
@@ -131,16 +129,16 @@ onBeforeUnmount(() => {
 <template>
 	<SlideTransition @after-enter="onSlideEnterComplete">
 		<N8nResizeWrapper
-			v-show="chatPanelStore.isOpen && !chatPanelStore.isChatHubModeActive"
-			:supported-directions="isFullscreen ? [] : ['left']"
+			v-show="chatPanelStore.isOpen"
+			:supported-directions="['left']"
 			:width="chatWidth"
-			:min-width="isFullscreen ? chatWidth : chatPanelStore.activeMinWidth"
-			:max-width="isFullscreen ? chatWidth : chatPanelStore.activeMaxWidth"
-			:class="[$style.resizeWrapper, { [$style.fullscreen]: isFullscreen }]"
+			:min-width="chatPanelStore.MIN_CHAT_WIDTH"
+			:max-width="chatPanelStore.MAX_CHAT_WIDTH"
+			:class="$style.resizeWrapper"
 			data-test-id="ask-assistant-sidebar"
 			@resize="onResizeDebounced"
 		>
-			<div :style="isFullscreen ? {} : { width: `${chatWidth}px` }" :class="$style.wrapper">
+			<div :style="{ width: `${chatWidth}px` }" :class="$style.wrapper">
 				<div :class="$style.assistantContent">
 					<AskAssistantBuild v-if="isBuildMode" ref="askAssistantBuildRef" @close="onClose">
 						<template v-if="canToggleModes" #header>
@@ -164,10 +162,6 @@ onBeforeUnmount(() => {
 <style lang="scss" module>
 .resizeWrapper {
 	z-index: var(--ask-assistant-chat--z);
-
-	&.fullscreen {
-		width: 100vw !important;
-	}
 }
 
 .wrapper {

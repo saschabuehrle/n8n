@@ -1,15 +1,11 @@
-import { computed, nextTick, watch } from 'vue';
+import { computed, watch } from 'vue';
 import { defineStore } from 'pinia';
 import { STORES } from '@n8n/stores';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useRoute } from 'vue-router';
 import { ASK_AI_SLIDE_OUT_DURATION_MS, EDITABLE_CANVAS_VIEWS } from '@/app/constants';
 import type { VIEWS } from '@/app/constants';
-import {
-	ASSISTANT_ENABLED_VIEWS,
-	BUILDER_ENABLED_VIEWS,
-	CHAT_HUB_ENABLED_VIEWS,
-} from './constants';
+import { ASSISTANT_ENABLED_VIEWS, BUILDER_ENABLED_VIEWS } from './constants';
 import { useChatPanelStateStore, type ChatPanelMode } from './chatPanelState.store';
 import { useAssistantStore } from './assistant.store';
 import { useBuilderStore } from './builder.store';
@@ -23,10 +19,6 @@ import { useI18n } from '@n8n/i18n';
 export const MAX_CHAT_WIDTH = 425;
 export const MIN_CHAT_WIDTH = 380;
 export const DEFAULT_CHAT_WIDTH = 400;
-
-export const CHAT_HUB_MAX_CHAT_WIDTH = 800;
-export const CHAT_HUB_MIN_CHAT_WIDTH = 400;
-export const CHAT_HUB_DEFAULT_CHAT_WIDTH = 560;
 
 /**
  * Type guard to check if a route name is a valid VIEWS value within the enabled views
@@ -62,35 +54,12 @@ export const useChatPanelStore = defineStore(STORES.CHAT_PANEL, () => {
 	// Computed
 	const isAssistantModeActive = computed(() => chatPanelStateStore.activeMode === 'assistant');
 	const isBuilderModeActive = computed(() => chatPanelStateStore.activeMode === 'builder');
-	const isChatHubModeActive = computed(() => chatPanelStateStore.activeMode === 'chatHub');
-
-	const activeMinWidth = computed(() =>
-		isChatHubModeActive.value ? CHAT_HUB_MIN_CHAT_WIDTH : MIN_CHAT_WIDTH,
-	);
-	const activeMaxWidth = computed(() =>
-		isChatHubModeActive.value ? CHAT_HUB_MAX_CHAT_WIDTH : MAX_CHAT_WIDTH,
-	);
-	const activeDefaultWidth = computed(() =>
-		isChatHubModeActive.value ? CHAT_HUB_DEFAULT_CHAT_WIDTH : DEFAULT_CHAT_WIDTH,
-	);
 
 	const canShowAiButtonOnCanvas = computed(
 		() =>
 			settingsStore.isAiAssistantOrBuilderEnabled &&
 			EDITABLE_CANVAS_VIEWS.includes(route.name as VIEWS),
 	);
-
-	function getEnabledViewsForMode(mode: ChatPanelMode): readonly VIEWS[] {
-		switch (mode) {
-			case 'assistant':
-				return ASSISTANT_ENABLED_VIEWS;
-			case 'chatHub':
-				return CHAT_HUB_ENABLED_VIEWS;
-			case 'builder':
-			default:
-				return BUILDER_ENABLED_VIEWS;
-		}
-	}
 
 	// Actions
 	async function open(options?: { mode?: ChatPanelMode; showCoachmark?: boolean }) {
@@ -104,11 +73,11 @@ export const useChatPanelStore = defineStore(STORES.CHAT_PANEL, () => {
 		}
 		chatPanelStateStore.showCoachmark = showCoachmark;
 
-		// Set mode-appropriate default width
-		chatPanelStateStore.width = activeDefaultWidth.value;
-
 		// Check if the mode is enabled in the current view
-		const enabledViews = getEnabledViewsForMode(chatPanelStateStore.activeMode);
+		const enabledViews =
+			chatPanelStateStore.activeMode === 'assistant'
+				? ASSISTANT_ENABLED_VIEWS
+				: BUILDER_ENABLED_VIEWS;
 		const currentRoute = route?.name;
 
 		if (!isEnabledView(currentRoute, enabledViews)) {
@@ -132,59 +101,16 @@ export const useChatPanelStore = defineStore(STORES.CHAT_PANEL, () => {
 				read: true,
 			}));
 		}
-		// Update UI grid dimensions when opening (skip for chatHub — it floats over the canvas)
-		if (chatPanelStateStore.activeMode !== 'chatHub') {
-			uiStore.appGridDimensions = {
-				...uiStore.appGridDimensions,
-				width: window.innerWidth - chatPanelStateStore.width,
-			};
-		}
+		// Update UI grid dimensions when opening
+		uiStore.appGridDimensions = {
+			...uiStore.appGridDimensions,
+			width: window.innerWidth - chatPanelStateStore.width,
+		};
 	}
 
 	function close() {
-		const wasChatHub = chatPanelStateStore.activeMode === 'chatHub';
-		const wasPoppedOut = chatPanelStateStore.isPoppedOut;
-
-		if (wasPoppedOut) {
-			// Only set isPoppedOut = false. This triggers the shouldPopOut watcher
-			// in usePopOutWindow → hidePopOut() moves DOM content back to the main
-			// document. Don't change activeMode or isOpen yet — those would make
-			// isVisible false and trigger Vue to patch DOM that's still in the
-			// pop-out window, causing cross-document insertBefore errors.
-			chatPanelStateStore.isPoppedOut = false;
-			void nextTick(() => {
-				// Content is safely back in the main document. Now reset mode
-				// (unmounts CanvasChatHubPanel's push handler) and finish closing.
-				if (wasChatHub) {
-					chatPanelStateStore.activeMode = 'builder';
-				}
-				finishClose(wasChatHub);
-			});
-		} else {
-			// Reset chatHub mode before closing so CanvasChatHubPanel unmounts
-			// via v-if and its push handler gets properly terminated.
-			if (wasChatHub) {
-				chatPanelStateStore.activeMode = 'builder';
-			}
-			finishClose(wasChatHub);
-		}
-	}
-
-	function finishClose(wasChatHub: boolean) {
 		chatPanelStateStore.isOpen = false;
 		chatPanelStateStore.showCoachmark = false;
-		chatPanelStateStore.isFullscreen = false;
-		chatPanelStateStore.isPoppedOut = false;
-
-		if (wasChatHub) {
-			// ChatHub floats — no grid animation needed, just reset assistant if needed
-			const assistantStore = useAssistantStore();
-			if (assistantStore.isSessionEnded) {
-				assistantStore.resetAssistantChat();
-			}
-			return;
-		}
-
 		// Wait for slide animation to finish before updating grid width and resetting
 		setTimeout(() => {
 			uiStore.appGridDimensions = {
@@ -213,7 +139,7 @@ export const useChatPanelStore = defineStore(STORES.CHAT_PANEL, () => {
 		const resolved = resolveMode(mode);
 
 		// Check if the mode is enabled in the current view
-		const enabledViews = getEnabledViewsForMode(resolved);
+		const enabledViews = resolved === 'assistant' ? ASSISTANT_ENABLED_VIEWS : BUILDER_ENABLED_VIEWS;
 		const currentRoute = route?.name;
 
 		if (!isEnabledView(currentRoute, enabledViews)) {
@@ -222,21 +148,15 @@ export const useChatPanelStore = defineStore(STORES.CHAT_PANEL, () => {
 			return;
 		}
 
-		// If switching away from chatHub while popped out, reset pop-out
-		if (chatPanelStateStore.activeMode === 'chatHub' && resolved !== 'chatHub') {
-			chatPanelStateStore.isPoppedOut = false;
-		}
-
 		// Switch the mode without re-initialization
 		chatPanelStateStore.activeMode = resolved;
 		chatPanelStateStore.showCoachmark = false;
-		chatPanelStateStore.isFullscreen = false;
 	}
 
 	function updateWidth(newWidth: number) {
-		const clampedWidth = Math.min(Math.max(newWidth, activeMinWidth.value), activeMaxWidth.value);
+		const clampedWidth = Math.min(Math.max(newWidth, MIN_CHAT_WIDTH), MAX_CHAT_WIDTH);
 		chatPanelStateStore.width = clampedWidth;
-		if (chatPanelStateStore.isOpen && chatPanelStateStore.activeMode !== 'chatHub') {
+		if (chatPanelStateStore.isOpen) {
 			uiStore.appGridDimensions = {
 				...uiStore.appGridDimensions,
 				width: window.innerWidth - clampedWidth,
@@ -304,60 +224,18 @@ export const useChatPanelStore = defineStore(STORES.CHAT_PANEL, () => {
 				return;
 			}
 
-			const enabledViews = getEnabledViewsForMode(chatPanelStateStore.activeMode);
+			const enabledViews =
+				chatPanelStateStore.activeMode === 'assistant'
+					? ASSISTANT_ENABLED_VIEWS
+					: BUILDER_ENABLED_VIEWS;
 
 			if (!isEnabledView(newRoute, enabledViews)) {
 				close();
-			} else if (
-				chatPanelStateStore.activeMode === 'builder' &&
-				isEnabledView(newRoute, BUILDER_ENABLED_VIEWS) &&
-				!builderStore.streaming
-			) {
+			} else if (isEnabledView(newRoute, BUILDER_ENABLED_VIEWS) && !builderStore.streaming) {
 				builderStore.resetBuilderChat();
 			}
 		},
 	);
-
-	function popOut() {
-		chatPanelStateStore.isPoppedOut = true;
-		chatPanelStateStore.isFullscreen = false;
-		uiStore.appGridDimensions = {
-			...uiStore.appGridDimensions,
-			width: window.innerWidth,
-		};
-	}
-
-	function setPreferPoppedOut(value: boolean) {
-		chatPanelStateStore.isPoppedOut = value;
-		if (!value && chatPanelStateStore.activeMode !== 'chatHub') {
-			// Restore grid dimensions when going back to attached (skip for chatHub — it floats)
-			uiStore.appGridDimensions = {
-				...uiStore.appGridDimensions,
-				width: window.innerWidth - chatPanelStateStore.width,
-			};
-		}
-	}
-
-	function toggleFullscreen() {
-		// Fullscreen and pop-out are mutually exclusive
-		if (chatPanelStateStore.isPoppedOut) {
-			return;
-		}
-
-		chatPanelStateStore.isFullscreen = !chatPanelStateStore.isFullscreen;
-
-		if (chatPanelStateStore.isFullscreen) {
-			uiStore.appGridDimensions = {
-				...uiStore.appGridDimensions,
-				width: 0,
-			};
-		} else {
-			uiStore.appGridDimensions = {
-				...uiStore.appGridDimensions,
-				width: window.innerWidth - chatPanelStateStore.width,
-			};
-		}
-	}
 
 	return {
 		// State - expose from chatPanelStateStore
@@ -365,12 +243,9 @@ export const useChatPanelStore = defineStore(STORES.CHAT_PANEL, () => {
 		width: computed(() => chatPanelStateStore.width),
 		activeMode: computed(() => chatPanelStateStore.activeMode),
 		showCoachmark: computed(() => chatPanelStateStore.showCoachmark),
-		isFullscreen: computed(() => chatPanelStateStore.isFullscreen),
-		isPoppedOut: computed(() => chatPanelStateStore.isPoppedOut),
 		// Computed
 		isAssistantModeActive,
 		isBuilderModeActive,
-		isChatHubModeActive,
 		canShowAiButtonOnCanvas,
 		// Actions
 		open,
@@ -378,15 +253,8 @@ export const useChatPanelStore = defineStore(STORES.CHAT_PANEL, () => {
 		toggle,
 		switchMode,
 		updateWidth,
-		toggleFullscreen,
-		popOut,
-		setPreferPoppedOut,
 		openWithCredHelp,
 		openWithErrorHelper,
-		// Mode-aware width bounds
-		activeMinWidth,
-		activeMaxWidth,
-		activeDefaultWidth,
 		// Constants
 		DEFAULT_CHAT_WIDTH,
 		MIN_CHAT_WIDTH,

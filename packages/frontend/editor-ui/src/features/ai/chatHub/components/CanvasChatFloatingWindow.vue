@@ -5,7 +5,7 @@ import { useI18n } from '@n8n/i18n';
 import { N8nFloatingWindow, N8nText } from '@n8n/design-system';
 import { CHAT_TRIGGER_NODE_TYPE, LOCAL_STORAGE_FLOATING_CHAT_WINDOW } from '@/app/constants';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
-import { useChatPanelStore } from '@/features/ai/assistant/chatPanel.store';
+import { useChatHubPanelStore } from '@/features/ai/chatHub/chatHubPanel.store';
 import CanvasChatHubPanel from './CanvasChatHubPanel.vue';
 import CanvasChatFloatingMenu from './CanvasChatFloatingMenu.vue';
 import ChatAgentAvatar from './ChatAgentAvatar.vue';
@@ -17,8 +17,8 @@ const emit = defineEmits<{
 
 const i18n = useI18n();
 const workflowsStore = useWorkflowsStore();
-const chatPanelStore = useChatPanelStore();
-const isPoppedOut = computed(() => chatPanelStore.isPoppedOut);
+const chatHubPanelStore = useChatHubPanelStore();
+const isPoppedOut = computed(() => chatHubPanelStore.isPoppedOut);
 
 const canvasChatHubRef = ref<InstanceType<typeof CanvasChatHubPanel>>();
 const canPopOut = computed(() => window.parent === window);
@@ -63,7 +63,10 @@ const floatingWindowPosition = computed(() => {
 	};
 });
 
-const floatingWindowWidth = computed(() => floatingWindowState.value.width ?? chatPanelStore.width);
+const CHAT_HUB_DEFAULT_WIDTH = 560;
+const floatingWindowWidth = computed(
+	() => floatingWindowState.value.width ?? CHAT_HUB_DEFAULT_WIDTH,
+);
 const floatingWindowHeight = computed(() => floatingWindowState.value.height ?? 700);
 
 function onFloatingWindowMove(pos: { x: number; y: number }) {
@@ -100,7 +103,7 @@ defineExpose({ focusInput, canvasChatHubRef });
 	<N8nFloatingWindow
 		:width="floatingWindowWidth"
 		:height="floatingWindowHeight"
-		:min-width="chatPanelStore.activeMinWidth"
+		:min-width="400"
 		:min-height="300"
 		:initial-position="floatingWindowPosition"
 		:class="{ [$style.poppedOut]: isPoppedOut }"

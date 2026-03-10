@@ -15,7 +15,7 @@ import type {
 import { CHAT_TRIGGER_NODE_TYPE } from '@/app/constants';
 import { useChatStore } from '../chat.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
-import { useChatPanelStore } from '@/features/ai/assistant/chatPanel.store';
+import { useChatHubPanelStore } from '@/features/ai/chatHub/chatHubPanel.store';
 import { useChatSession } from '../composables/useChatSession';
 import { useFileDrop } from '../composables/useFileDrop';
 import ChatMessage from './ChatMessage.vue';
@@ -40,12 +40,12 @@ const emit = defineEmits<{
 const i18n = useI18n();
 const chatStore = useChatStore();
 const workflowsStore = useWorkflowsStore();
-const chatPanelStore = useChatPanelStore();
+const chatHubPanelStore = useChatHubPanelStore();
 const clipboard = useClipboard();
 const toast = useToast();
 
 const canPopOut = computed(() => window.parent === window);
-const isPoppedOut = computed(() => chatPanelStore.isPoppedOut);
+const isPoppedOut = computed(() => chatHubPanelStore.isPoppedOut);
 
 // Session management - one session per panel instance, keyed to the workflow
 const sessionId = ref<ChatSessionId>(uuidv4());
@@ -256,7 +256,6 @@ defineExpose({
 		:class="[
 			$style.panel,
 			{
-				[$style.fullscreen]: chatPanelStore.isFullscreen,
 				[$style.poppedOut]: isPoppedOut,
 				[$style.floating]: props.floating,
 				[$style.isDraggingFile]: fileDrop.isDragging.value,
@@ -329,14 +328,6 @@ defineExpose({
 						@click="emit('pop-out')"
 					/>
 				</N8nTooltip>
-				<N8nIconButton
-					v-if="!isPoppedOut"
-					:icon="chatPanelStore.isFullscreen ? 'minimize-2' : 'expand'"
-					variant="ghost"
-					size="small"
-					data-test-id="canvas-chat-hub-fullscreen"
-					@click="chatPanelStore.toggleFullscreen()"
-				/>
 				<N8nIconButton
 					icon="x"
 					variant="ghost"
@@ -559,19 +550,6 @@ defineExpose({
 
 	.prompt {
 		padding-inline: var(--spacing--sm);
-	}
-}
-
-.fullscreen {
-	.scrollable {
-		max-width: 768px;
-		margin-inline: auto;
-	}
-
-	.promptContainer {
-		max-width: 768px;
-		left: 50%;
-		transform: translateX(-50%);
 	}
 }
 </style>

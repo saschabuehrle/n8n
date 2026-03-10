@@ -1,13 +1,13 @@
 <script lang="ts" setup>
 import { computed, ref, useTemplateRef, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import { useChatPanelStore } from '@/features/ai/assistant/chatPanel.store';
+import { useChatHubPanelStore } from '@/features/ai/chatHub/chatHubPanel.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { usePopOutWindow } from '@/features/execution/logs/composables/usePopOutWindow';
 import CanvasChatFloatingWindow from './CanvasChatFloatingWindow.vue';
 
 const route = useRoute();
-const chatPanelStore = useChatPanelStore();
+const chatHubPanelStore = useChatHubPanelStore();
 const workflowsStore = useWorkflowsStore();
 
 const canvasChatFloatingWindowRef = ref<InstanceType<typeof CanvasChatFloatingWindow>>();
@@ -15,12 +15,11 @@ const canvasChatFloatingWindowRef = ref<InstanceType<typeof CanvasChatFloatingWi
 const popOutContainer = useTemplateRef<HTMLElement>('popOutContainer');
 const popOutContent = useTemplateRef<HTMLElement>('popOutContent');
 
-const isChatHubMode = computed(() => chatPanelStore.isChatHubModeActive);
-const isPoppedOut = computed(() => chatPanelStore.isPoppedOut);
-const isVisible = computed(() => isChatHubMode.value && chatPanelStore.isOpen);
+const isPoppedOut = computed(() => chatHubPanelStore.isPoppedOut);
+const isVisible = computed(() => chatHubPanelStore.isOpen);
 
 const popOutWindowTitle = computed(() => `Chat - ${workflowsStore.workflowName || 'Workflow'}`);
-const shouldPopOut = computed(() => isPoppedOut.value && isChatHubMode.value);
+const shouldPopOut = computed(() => isPoppedOut.value && chatHubPanelStore.isOpen);
 
 usePopOutWindow({
 	title: popOutWindowTitle,
@@ -30,7 +29,7 @@ usePopOutWindow({
 	content: popOutContent,
 	shouldPopOut,
 	onRequestClose: () => {
-		chatPanelStore.close();
+		chatHubPanelStore.close();
 	},
 });
 
@@ -41,17 +40,17 @@ watch(
 	() => route.meta.nodeView,
 	(isNodeView) => {
 		if (!isNodeView && isPoppedOut.value) {
-			chatPanelStore.close();
+			chatHubPanelStore.close();
 		}
 	},
 );
 
 function onClose() {
-	chatPanelStore.close();
+	chatHubPanelStore.close();
 }
 
 function onPopOut() {
-	chatPanelStore.popOut();
+	chatHubPanelStore.popOut();
 }
 
 function focusInput() {

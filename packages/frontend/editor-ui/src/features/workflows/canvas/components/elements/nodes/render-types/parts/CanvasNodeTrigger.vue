@@ -7,7 +7,7 @@ import { CHAT_TRIGGER_NODE_TYPE } from '@/app/constants';
 import { useLogsStore } from '@/app/stores/logs.store';
 import { useSettingsStore } from '@/app/stores/settings.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
-import { useChatPanelStore } from '@/features/ai/assistant/chatPanel.store';
+import { useChatHubPanelStore } from '@/features/ai/chatHub/chatHubPanel.store';
 import { computed, useCssModule } from 'vue';
 import { useRouter } from 'vue-router';
 
@@ -44,7 +44,7 @@ const i18n = useI18n();
 const workflowsStore = useWorkflowsStore();
 const logsStore = useLogsStore();
 const settingsStore = useSettingsStore();
-const chatPanelStore = useChatPanelStore();
+const chatHubPanelStore = useChatHubPanelStore();
 const { runEntireWorkflow } = useRunWorkflow({ router });
 const { startChat } = useCanvasOperations();
 
@@ -56,7 +56,7 @@ const isChatHubAvailable = computed(
 		settingsStore.isChatFeatureEnabled &&
 		chatTriggerNode.value?.parameters?.availableInChat === true,
 );
-const isChatHubOpen = computed(() => chatPanelStore.isOpen && chatPanelStore.isChatHubModeActive);
+const isChatHubOpen = computed(() => chatHubPanelStore.isOpen);
 const isChatOpen = computed(() =>
 	isChatHubAvailable.value ? isChatHubOpen.value : logsStore.isOpen,
 );
@@ -65,7 +65,7 @@ const testId = computed(() => `execute-workflow-button-${name}`);
 
 function openChat() {
 	if (isChatHubAvailable.value) {
-		void chatPanelStore.open({ mode: 'chatHub' });
+		chatHubPanelStore.open();
 	} else {
 		startChat('node');
 	}
@@ -73,7 +73,7 @@ function openChat() {
 
 function closeChat() {
 	if (isChatHubAvailable.value) {
-		chatPanelStore.close();
+		chatHubPanelStore.close();
 	} else {
 		logsStore.toggleOpen(false);
 	}
