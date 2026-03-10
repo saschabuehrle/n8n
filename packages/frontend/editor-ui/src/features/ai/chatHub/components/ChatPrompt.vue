@@ -821,12 +821,36 @@ defineExpose({
 	width: 100%;
 	padding: var(--spacing--xs);
 	border-radius: var(--radius--xl);
-	box-shadow:
-		0 4px 4px 0 rgba(0, 0, 0, 0.04),
-		0 1px 2px 0 rgba(0, 0, 0, 0.08),
-		0 0 0 1px rgba(0, 0, 0, 0.1);
-	border: none;
 	background-color: var(--color--background--light-2);
+
+	--compact--border-color: light-dark(var(--color--black-alpha-200), var(--color--white-alpha-100));
+	--compact--border-color--hover: light-dark(
+		var(--color--black-alpha-200),
+		var(--color--white-alpha-200)
+	);
+	--compact--border-color--focus: light-dark(
+		var(--color--black-alpha-300),
+		var(--color--white-alpha-300)
+	);
+
+	box-shadow:
+		0 10px 24px 0 #00000010,
+		inset 0 0 0 1px var(--compact--border-color);
+
+	&:hover:not(:focus-within) {
+		box-shadow:
+			0 10px 24px 0 #00000010,
+			inset 0 0 0 1px var(--compact--border-color--hover);
+	}
+
+	&:focus-within {
+		box-shadow:
+			0 10px 24px 0 #00000010,
+			inset 0 0 0 1px var(--compact--border-color--focus);
+		outline: var(--focus--border-width) solid var(--focus--border-color);
+		outline-offset: 2px;
+		transition: outline 0.15s ease-out;
+	}
 
 	& textarea {
 		font-size: var(--font-size--md);
