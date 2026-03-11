@@ -1,7 +1,10 @@
-import { nextTick, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { defineStore } from 'pinia';
 import { STORES } from '@n8n/stores';
 import { useRoute } from 'vue-router';
+import { FLOATING_CHAT_HUB_PANEL_EXPERIMENT } from '@/app/constants';
+import { usePostHog } from '@/app/stores/posthog.store';
+import { useSettingsStore } from '@/app/stores/settings.store';
 import { CHAT_HUB_ENABLED_VIEWS } from '../assistant/constants';
 import type { VIEWS } from '@/app/constants';
 
@@ -14,10 +17,21 @@ function isEnabledView(
 
 export const useChatHubPanelStore = defineStore(STORES.CHAT_HUB_PANEL, () => {
 	const route = useRoute();
+	const posthogStore = usePostHog();
+	const settingsStore = useSettingsStore();
 
 	// State
 	const isOpen = ref(false);
 	const isPoppedOut = ref(false);
+
+	const isFloatingChatEnabled = computed(
+		() =>
+			settingsStore.isChatFeatureEnabled &&
+			posthogStore.isVariantEnabled(
+				FLOATING_CHAT_HUB_PANEL_EXPERIMENT.name,
+				FLOATING_CHAT_HUB_PANEL_EXPERIMENT.variant,
+			),
+	);
 
 	// Actions
 	function open() {
@@ -55,5 +69,5 @@ export const useChatHubPanelStore = defineStore(STORES.CHAT_HUB_PANEL, () => {
 		},
 	);
 
-	return { isOpen, isPoppedOut, open, close, popOut };
+	return { isOpen, isPoppedOut, isFloatingChatEnabled, open, close, popOut };
 });

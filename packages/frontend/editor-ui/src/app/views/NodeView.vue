@@ -86,7 +86,6 @@ import type {
 import { useToast } from '@/app/composables/useToast';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { useEnvironmentsStore } from '@/features/settings/environments.ee/environments.store';
-import { useSettingsStore } from '@/app/stores/settings.store';
 import { historyBus } from '@/app/models/history';
 import { useCanvasOperations } from '@/app/composables/useCanvasOperations';
 import { useCanvasStore } from '@/app/stores/canvas.store';
@@ -192,7 +191,6 @@ const usersStore = useUsersStore();
 const tagsStore = useTagsStore();
 
 const ndvStore = useNDVStore();
-const settingsStore = useSettingsStore();
 const focusPanelStore = useFocusPanelStore();
 const builderStore = useBuilderStore();
 const agentRequestStore = useAgentRequestStore();
@@ -1217,7 +1215,7 @@ const chatTriggerNodePinnedData = computed(() => {
 
 const isChatHubAvailable = computed(() => {
 	return (
-		settingsStore.isChatFeatureEnabled &&
+		chatHubPanelStore.isFloatingChatEnabled &&
 		chatTriggerNode.value?.parameters?.availableInChat === true
 	);
 });

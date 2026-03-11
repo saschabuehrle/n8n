@@ -14,7 +14,7 @@ import { useToast } from '@/app/composables/useToast';
 import type { LatestNodeInfo, LogEntry, LogTreeFilter } from '../logs.types';
 import { isChatNode } from '@/app/utils/aiUtils';
 import { CHAT_TRIGGER_NODE_TYPE, LOGS_EXECUTION_DATA_THROTTLE_DURATION } from '@/app/constants';
-import { useSettingsStore } from '@/app/stores/settings.store';
+import { useChatHubPanelStore } from '@/features/ai/chatHub/chatHubPanel.store';
 import { useThrottleFn } from '@vueuse/core';
 import { injectWorkflowState } from '@/app/composables/useWorkflowState';
 import { useThrottleWithReactiveDelay } from '@n8n/composables/useThrottleWithReactiveDelay';
@@ -30,7 +30,6 @@ interface UseLogsExecutionDataOptions {
 export function useLogsExecutionData({ isEnabled, filter }: UseLogsExecutionDataOptions = {}) {
 	const nodeHelpers = useNodeHelpers();
 	const workflowsStore = useWorkflowsStore();
-	const settingsStore = useSettingsStore();
 	const workflowState = injectWorkflowState();
 	const toast = useToast();
 
@@ -66,10 +65,11 @@ export function useLogsExecutionData({ isEnabled, filter }: UseLogsExecutionData
 			{},
 		),
 	);
+	const chatHubPanelStore = useChatHubPanelStore();
 	const hasChat = computed(() => {
-		// When the chat-hub module is active and the ChatTrigger has availableInChat enabled,
-		// the chat hub side panel handles chat instead of the bottom panel widget
-		if (settingsStore.isChatFeatureEnabled) {
+		// When the floating chat panel experiment is enabled and the ChatTrigger has
+		// availableInChat enabled, the floating chat hub handles chat instead of the bottom panel
+		if (chatHubPanelStore.isFloatingChatEnabled) {
 			const isChatHubActive = workflowsStore.workflow.nodes.some(
 				(node) => node.type === CHAT_TRIGGER_NODE_TYPE && node.parameters?.availableInChat === true,
 			);

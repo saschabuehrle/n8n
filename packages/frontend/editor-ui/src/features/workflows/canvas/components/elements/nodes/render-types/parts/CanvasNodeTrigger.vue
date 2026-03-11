@@ -5,7 +5,6 @@ import { useI18n } from '@n8n/i18n';
 import { useRunWorkflow } from '@/app/composables/useRunWorkflow';
 import { CHAT_TRIGGER_NODE_TYPE } from '@/app/constants';
 import { useLogsStore } from '@/app/stores/logs.store';
-import { useSettingsStore } from '@/app/stores/settings.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useChatHubPanelStore } from '@/features/ai/chatHub/chatHubPanel.store';
 import { computed, useCssModule } from 'vue';
@@ -43,7 +42,6 @@ const router = useRouter();
 const i18n = useI18n();
 const workflowsStore = useWorkflowsStore();
 const logsStore = useLogsStore();
-const settingsStore = useSettingsStore();
 const chatHubPanelStore = useChatHubPanelStore();
 const { runEntireWorkflow } = useRunWorkflow({ router });
 const { startChat } = useCanvasOperations();
@@ -53,7 +51,7 @@ const chatTriggerNode = computed(() =>
 );
 const isChatHubAvailable = computed(
 	() =>
-		settingsStore.isChatFeatureEnabled &&
+		chatHubPanelStore.isFloatingChatEnabled &&
 		chatTriggerNode.value?.parameters?.availableInChat === true,
 );
 const isChatHubOpen = computed(() => chatHubPanelStore.isOpen);
