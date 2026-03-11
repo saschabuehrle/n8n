@@ -27,7 +27,6 @@ import { useToast } from '@/app/composables/useToast';
 import { useWorkflowHelpers } from '@/app/composables/useWorkflowHelpers';
 import { getExecutionErrorToastConfiguration } from '@/features/execution/executions/executions.utils';
 import {
-	AGENT_NODE_TYPE,
 	EnterpriseEditionFeature,
 	FORM_TRIGGER_NODE_TYPE,
 	MCP_TRIGGER_NODE_TYPE,
@@ -853,10 +852,35 @@ export function useCanvasOperations() {
 	 * node using the current AI Gateway settings and connect it to the agent's
 	 * AiLanguageModel input.
 	 */
-	function autoCreateGatewayLlmForAgent(agentNode: INodeUi, options: AddNodeOptions) {
-		if (agentNode.type !== AGENT_NODE_TYPE) return;
+	function getCurrentWorkflowSettings() {
+		if (!workflowsStore.workflowId) return undefined;
+		const docStore = useWorkflowDocumentStore(createWorkflowDocumentId(workflowsStore.workflowId));
+		return docStore.settings;
+	}
 
-		const llmData = getGatewayLlmNodeData();
+	function hasAiLanguageModelInput(nodeTypeDescription: INodeTypeDescription): boolean {
+		const { inputs, builderHint } = nodeTypeDescription;
+		if (builderHint?.inputs && 'ai_languageModel' in builderHint.inputs) {
+			return true;
+		}
+		if (Array.isArray(inputs)) {
+			return inputs.some(
+				(input) =>
+					input === NodeConnectionTypes.AiLanguageModel ||
+					(typeof input === 'object' && input.type === NodeConnectionTypes.AiLanguageModel),
+			);
+		}
+		return false;
+	}
+
+	function autoCreateGatewayLlmNode(
+		node: INodeUi,
+		nodeTypeDescription: INodeTypeDescription,
+		options: AddNodeOptions,
+	) {
+		if (!hasAiLanguageModelInput(nodeTypeDescription)) return;
+
+		const llmData = getGatewayLlmNodeData(getCurrentWorkflowSettings());
 		if (!llmData) return;
 
 		const llmTypeDescription = requireNodeTypeDescription(llmData.type);
@@ -867,7 +891,7 @@ export function useCanvasOperations() {
 				typeVersion: resolveNodeVersion(llmTypeDescription),
 				parameters: llmData.parameters,
 				credentials: llmData.credentials,
-				position: [agentNode.position[0], agentNode.position[1] + PUSH_NODES_OFFSET],
+				position: [node.position[0], node.position[1] + PUSH_NODES_OFFSET],
 			},
 			llmTypeDescription,
 			{
@@ -884,7 +908,7 @@ export function useCanvasOperations() {
 				type: NodeConnectionTypes.AiLanguageModel,
 				index: 0,
 			}),
-			target: agentNode.id,
+			target: node.id,
 			targetHandle: createCanvasConnectionHandleString({
 				mode: CanvasConnectionMode.Input,
 				type: NodeConnectionTypes.AiLanguageModel,
@@ -907,7 +931,7 @@ export function useCanvasOperations() {
 			throw new Error(i18n.baseText('nodeViewV2.showError.failedToCreateNode'));
 		}
 
-		applyAIGatewayDefaultsToLlmNode(nodeData);
+		applyAIGatewayDefaultsToLlmNode(nodeData, getCurrentWorkflowSettings());
 
 		workflowsStore.addNode(nodeData);
 		if (options.trackHistory) {
@@ -919,7 +943,7 @@ export function useCanvasOperations() {
 		}
 
 		if (!options.isAutoAdd) {
-			autoCreateGatewayLlmForAgent(nodeData, options);
+			autoCreateGatewayLlmNode(nodeData, nodeTypeDescription, options);
 		}
 
 		void nextTick(() => {

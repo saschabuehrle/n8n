@@ -1,5 +1,5 @@
 import type { INodeUi } from '@/Interface';
-import type { INodeParameters } from 'n8n-workflow';
+import type { INodeParameters, IWorkflowSettings } from 'n8n-workflow';
 // eslint-disable-next-line import-x/extensions
 import { useAIGatewayStore } from './aiGateway.store';
 
@@ -14,17 +14,42 @@ export function isLlmChatNode(nodeType: string): boolean {
 }
 
 /**
+ * Resolve the effective model ID and provider mapping by checking
+ * workflow-level category override first, then falling back to global.
+ */
+function resolveEffectiveModel(
+	store: ReturnType<typeof useAIGatewayStore>,
+	workflowSettings?: IWorkflowSettings,
+) {
+	const workflowCategory = workflowSettings?.aiGatewayCategory;
+	if (workflowCategory && workflowCategory !== 'DEFAULT') {
+		const workflowModel = workflowSettings?.aiGatewayModel;
+		const modelId = workflowModel || store.resolveModelForCategory(workflowCategory);
+		return {
+			modelId,
+			mapping: store.getProviderNodeMappingForModel(modelId),
+		};
+	}
+	return {
+		modelId: store.selectedModel,
+		mapping: store.getProviderNodeMapping(),
+	};
+}
+
+/**
  * Apply AI Gateway default model and credential to a newly-created LLM node.
  * Only mutates when the node's model parameter is empty / at default.
  */
-export function applyAIGatewayDefaultsToLlmNode(node: INodeUi): void {
+export function applyAIGatewayDefaultsToLlmNode(
+	node: INodeUi,
+	workflowSettings?: IWorkflowSettings,
+): void {
 	const store = useAIGatewayStore();
 	store.initialize();
 
-	if (!store.selectedModel) return;
+	const { modelId, mapping } = resolveEffectiveModel(store, workflowSettings);
 
-	const mapping = store.getProviderNodeMapping();
-
+	if (!modelId) return;
 	if (node.type !== mapping.nodeType) return;
 
 	const currentModel = node.parameters?.model as string | undefined;
@@ -32,7 +57,7 @@ export function applyAIGatewayDefaultsToLlmNode(node: INodeUi): void {
 
 	node.parameters = {
 		...node.parameters,
-		model: store.selectedModel,
+		model: modelId,
 	};
 
 	node.credentials = {
@@ -48,7 +73,7 @@ export function applyAIGatewayDefaultsToLlmNode(node: INodeUi): void {
  * Returns the node type + parameters for creating an LLM node
  * that matches the current AI Gateway selection.
  */
-export function getGatewayLlmNodeData(): {
+export function getGatewayLlmNodeData(workflowSettings?: IWorkflowSettings): {
 	type: string;
 	parameters: INodeParameters;
 	credentials: Record<string, { id: string | null; name: string }>;
@@ -56,14 +81,14 @@ export function getGatewayLlmNodeData(): {
 	const store = useAIGatewayStore();
 	store.initialize();
 
-	if (!store.selectedModel) return null;
+	const { modelId, mapping } = resolveEffectiveModel(store, workflowSettings);
 
-	const mapping = store.getProviderNodeMapping();
+	if (!modelId) return null;
 
 	return {
 		type: mapping.nodeType,
 		parameters: {
-			model: store.selectedModel,
+			model: modelId,
 		},
 		credentials: {
 			[mapping.credentialType]: {

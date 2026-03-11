@@ -146,18 +146,35 @@ export const useAIGatewayStore = defineStore(AI_GATEWAY_STORE, () => {
 	}
 
 	/**
-	 * Returns the n8n node type and credential type to use for the
-	 * currently selected model. Used by canvas operations to auto-create
-	 * LLM nodes with the correct provider.
+	 * Resolve the model ID for an arbitrary category without mutating global state.
+	 * For non-manual categories returns the category's default model.
+	 * For 'manual' or unknown categories falls back to the global selectedModel.
 	 */
-	function getProviderNodeMapping(): ProviderNodeMapping {
-		const key = resolveProviderKey(selectedModel.value);
+	function resolveModelForCategory(categoryId: string): string {
+		const cat = categories.value.find((c) => c.id === categoryId);
+		if (cat && cat.id !== 'manual' && cat.defaultModelId) {
+			return cat.defaultModelId;
+		}
+		return selectedModel.value;
+	}
+
+	function getProviderNodeMappingForModel(modelId: string): ProviderNodeMapping {
+		const key = resolveProviderKey(modelId);
 		return (
 			PROVIDER_NODE_MAP[key] ?? {
 				nodeType: '@n8n/n8n-nodes-langchain.lmChatOpenRouter',
 				credentialType: 'openRouterApi',
 			}
 		);
+	}
+
+	/**
+	 * Returns the n8n node type and credential type to use for the
+	 * currently selected model. Used by canvas operations to auto-create
+	 * LLM nodes with the correct provider.
+	 */
+	function getProviderNodeMapping(): ProviderNodeMapping {
+		return getProviderNodeMappingForModel(selectedModel.value);
 	}
 
 	return {
@@ -172,5 +189,7 @@ export const useAIGatewayStore = defineStore(AI_GATEWAY_STORE, () => {
 		setCategory,
 		setModel,
 		getProviderNodeMapping,
+		getProviderNodeMappingForModel,
+		resolveModelForCategory,
 	};
 });
