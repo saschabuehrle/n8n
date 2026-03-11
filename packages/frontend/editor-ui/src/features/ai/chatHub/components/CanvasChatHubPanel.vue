@@ -422,6 +422,7 @@ defineExpose({
 
 	&.floating {
 		border-left: none;
+		background-color: var(--color--background--light-3);
 	}
 }
 
@@ -546,10 +547,15 @@ defineExpose({
 
 	.promptContainer {
 		padding-block: var(--spacing--sm);
+		background: linear-gradient(transparent 0%, var(--color--background--light-3) 30%);
 	}
 
 	.prompt {
 		padding-inline: var(--spacing--sm);
+	}
+
+	.dropOverlay {
+		background-color: color-mix(in srgb, var(--color--background--light-3) 95%, transparent);
 	}
 }
 </style>

@@ -821,7 +821,7 @@ defineExpose({
 	width: 100%;
 	padding: var(--spacing--xs);
 	border-radius: var(--radius--xl);
-	background-color: var(--color--background--light-2);
+	background-color: transparent;
 
 	--compact--border-color: light-dark(var(--color--black-alpha-200), var(--color--white-alpha-100));
 	--compact--border-color--hover: light-dark(

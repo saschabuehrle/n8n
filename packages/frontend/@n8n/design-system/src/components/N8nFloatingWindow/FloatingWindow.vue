@@ -292,14 +292,14 @@ $corner-size: 12px;
 	z-index: 299; // above canvas, below modals (300+)
 	display: flex;
 	flex-direction: column;
-	border-radius: 16px;
-	background-color: var(--color--background--light-2);
+	border-radius: var(--radius--xl);
+	background-color: var(--color--background--light-3);
 	box-shadow:
 		0 2px 5px 0 rgba(0, 0, 0, 0.06),
 		0 10px 10px 0 rgba(0, 0, 0, 0.05),
 		0 22px 13px 0 rgba(0, 0, 0, 0.03),
 		0 40px 16px 0 rgba(0, 0, 0, 0.01);
-	border: 1px solid rgba(0, 0, 0, 0.1);
+	border: var(--border);
 	overflow: hidden;
 
 	&.interacting {
@@ -315,8 +315,8 @@ $corner-size: 12px;
 	height: 48px;
 	flex-shrink: 0;
 	cursor: grab;
-	background-color: var(--color--background--light-2);
-	border-bottom: 1px solid rgba(0, 0, 0, 0.1);
+	background-color: var(--color--background--light-3);
+	border-bottom: var(--border);
 
 	&:active {
 		cursor: grabbing;
